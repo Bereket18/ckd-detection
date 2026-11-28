@@ -14,7 +14,7 @@ simulation. The legacy React frontend was removed on 2026-11-28; no web UI curre
 
 ## What EthioCKD is
 
-Chronic Kidney Disease affects an estimated 10% of the global population and is often diagnosed late, when treatment options are limited. In Ethiopia, a documented lack of specialist capacity and screening infrastructure makes early detection especially difficult.
+Chronic kidney disease is often diagnosed late, when treatment options are limited. In Ethiopia, limited specialist capacity and screening infrastructure make early detection difficult — the setting this project is designed to study, not a setting in which it has been validated.
 
 This project builds a complete CKD risk-screening system with three goals:
 
@@ -33,7 +33,7 @@ All figures are from an 80-row held-out test set with Wilson 95% confidence inte
 | Tabular baseline (random forest) | **97.50%** accuracy `[91.3, 99.3]` · **100% recall** `[92.9, 100]` · 93.33% specificity `[78.7, 98.2]` — 0 false negatives in 50 CKD cases | ✅ VERIFIED |
 | Federated learning (3 simulated hospitals, FedAvg) | **98.75%** `[93.3, 99.8]` federated vs **100%** `[95.4, 100]` centralized (same logistic regression, same split) — federating cost one patient in 80, within noise at this sample size | ✅ VERIFIED |
 | Conversational agent | End-to-end working; two real bugs found and fixed via live testing before demo | ✅ VERIFIED |
-| Imaging classifier (ResNet-18) | 83.9% test accuracy after fixing a class-imbalance bug (52% → correct tumor recall) | ⚠️ PROVISIONAL — pre-fix pipeline; requires Kaggle CT dataset to re-run |
+| Imaging classifier (ResNet-18) | 83.9% test accuracy reported from an earlier run after a documented class-imbalance fix | ⚠️ PROVISIONAL — earlier pipeline; the current script defaults to 8 epochs and has not been re-run |
 | Multimodal fusion | **88.75%** — a **negative result vs baseline, correctly diagnosed**: synthetic tabular-imaging pairing carries no real per-patient signal | ⚠️ PROVISIONAL — same caveat |
 
 > **Leakage bug fixed.** The earlier reported baseline (98.75% / 98%) was inflated because the imputer and scaler were fit on all 400 rows before splitting. Full details and every fix are in [AUDIT.md](AUDIT.md).
@@ -197,7 +197,7 @@ The earlier claim that federation cost *no* accuracy compared federated logistic
 
 | Component | Result | Caveat |
 |---|---|---|
-| Imaging (ResNet-18, 3 epochs + class weights) | 83.9% test accuracy | Measured pre-fix; will change when re-run on the corrected pipeline |
+| Imaging (ResNet-18) | 83.9% test accuracy | Reported from an earlier run; the current script defaults to 8 epochs and has not been re-run |
 | Multimodal fusion | 88.75% | Measured pre-fix; synthetic pairing means this will move when the tabular pipeline is re-run |
 
 Both require the ~12,446-image Kaggle "CT Kidney Dataset" which is not committed to this repository.

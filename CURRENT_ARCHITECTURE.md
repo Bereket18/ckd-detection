@@ -1,0 +1,479 @@
+# CURRENT ARCHITECTURE — EthioCKD-Agent
+
+**As of:** 2026-11-28
+**Branch:** `chore/remove-legacy-frontend`
+**Scope:** what the repository actually contains and runs **now**, after the legacy frontend was removed. This is a current-state document, not a proposal.
+
+**Evidence labels:** VERIFIED (executed or read from the artifact), PROVISIONAL (reported earlier, not re-run), HISTORICAL (past state), SIMULATION (local simulation), PLANNED (not built), NOT VERIFIED (unproven).
+
+---
+
+## 1. One-paragraph description
+
+EthioCKD-Agent is a Python 3.11 research system with three live interfaces: a CLI questionnaire, a FastAPI HTTP service, and batch CSV scoring. All three call the same tabular inference path: canonicalise 24 UCI CKD features, impute and scale with a saved `TabularPreprocessor`, score with a saved random forest, and explain the result with SHAP. Imaging, text, fusion, and federated modules exist in the repository but are **not** part of the live inference path. There is no database, no authentication, no patient-record persistence, no frontend, and no production deployment.
+
+---
+
+## 2. High-level current system
+
+```mermaid
+flowchart TB
+    subgraph INTERFACES["Interfaces that ship today"]
+        CLI["CLI agent<br/>python -m src.agent.chatbot"]
+        API["FastAPI<br/>uvicorn api.main:app"]
+        BATCH["Batch scorer<br/>scripts/predict.py"]
+    end
+
+    subgraph CORE["Live inference core"]
+        SVC["ClinicalPredictionService"]
+        PREP["TabularPreprocessor<br/>median/mode impute + standardize"]
+        MODEL["RandomForestClassifier<br/>100 trees, depth 3"]
+        XAI["SHAP explainer<br/>TreeExplainer"]
+    end
+
+    subgraph ARTIFACTS["Local artifacts (gitignored)"]
+        M1[("tabular_model.joblib")]
+        M2[("tabular_preprocessor.joblib")]
+        M3[("shap_background.joblib")]
+        M4[("tabular_metrics.json")]
+    end
+
+    subgraph RESEARCH["Research-only, not loaded by the API"]
+        IMG["Imaging<br/>ResNet-18"]
+        TXT["Text<br/>TF-IDF synthetic notes"]
+        FUS["Fusion<br/>tabular + image + text"]
+        FED["Federated<br/>Flower FedAvg simulation"]
+    end
+
+    CLI --> SVC
+    API --> SVC
+    BATCH --> SVC
+    SVC --> PREP --> MODEL --> XAI
+    M1 -.-> MODEL
+    M2 -.-> PREP
+    M3 -.-> XAI
+    M4 -.-> SVC
+    FUS -.-> IMG
+    FUS -.-> TXT
+    FED -.-> MODEL
+```
+
+**VERIFIED:** `api/`, `src/agent/chatbot.py`, and `scripts/predict.py` all route through `ClinicalPredictionService`; the service loads only tabular artifacts.
+
+---
+
+## 3. Repository map (current)
+
+```
+config.py                 paths, feature lists, prompts, seed, risk-band bounds
+api/
+  main.py                 FastAPI app + CORS
+  schemas.py              Pydantic request/response models
+  dependencies.py         singleton service dependency
+  routes/
+    health.py             GET /health
+    model.py              GET /model
+    assessment.py         POST /predict, POST /predict/batch
+src/
+  data/
+    datasets.py           DatasetSpec registry (uci, ethiopian placeholder)
+    load_tabular.py       UCI loader
+    preprocess.py         leak-free encode/split/fit/transform
+    load_imaging.py       Kaggle CT loader/split
+    pair_modalities.py    synthetic tabular-imaging pairing
+  models/
+    tabular_model.py      candidates, tuning, evaluation, CIs, risk bands, persistence
+    imaging_model.py      ResNet-18 transfer learning
+    text_model.py         synthetic notes + TF-IDF
+    fusion_model.py       multimodal network
+  explain/
+    shap_utils.py         explainer dispatch, sign handling, sentences
+  federated/
+    client.py             Flower client + partitioning
+    server.py             FedAvg simulation + participation accounting
+  agent/
+    dialogue_fsm.py       DFA questionnaire specification
+    chatbot.py            CLI implementation
+  services/
+    clinical_prediction.py framework-independent inference service
+scripts/                  train_baseline, predict, train_imaging, train_fusion,
+                          train_federated, prepare_data, make_model_card
+tests/                    242 pytest tests
+saved_models/             local model bundle + metrics (gitignored, present)
+data/raw/uci_ckd.csv      committed public dataset (400 rows)
+data/raw/kidney_ct*/      local Kaggle images (gitignored)
+docs/archive/             historical specifications
+```
+
+**VERIFIED** by `git ls-files` and direct inspection.
+
+---
+
+## 4. Backend architecture
+
+### 4.1 Request path
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as Client (CLI / HTTP / CSV)
+    participant R as FastAPI route
+    participant D as get_service()
+    participant S as ClinicalPredictionService
+    participant P as TabularPreprocessor
+    participant M as RandomForest
+    participant E as SHAP explainer
+
+    C->>R: POST /predict (JSON, 24 nullable fields)
+    R->>R: Pydantic bounds/enums validation
+    R->>D: resolve singleton service
+    D-->>R: loaded model + preprocessor + background
+    R->>S: predict_one(payload)
+    S->>S: _canonical_frame → require all 24 columns
+    S->>P: encoded_feature_frame → transform
+    P-->>S: scaled 24-feature row, imputed-field list
+    S->>M: predict + predict_proba
+    M-->>S: class + tree-vote fraction
+    S->>E: explain row (top 3)
+    E-->>S: signed SHAP impacts
+    S-->>R: prediction, score, band, imputed fields, drivers, metadata
+    R-->>C: PredictionResponse + disclaimer
+```
+
+### 4.2 API contract
+
+| Endpoint | Method | Input | Output | Notes |
+|---|---|---|---|---|
+| `/health` | GET | — | component status, feature count | Always reports `ok` when the service loaded |
+| `/model` | GET | — | name, version (SHA-256 prefix), feature schema, metrics, artifacts, limitations | Excludes artifact filesystem paths |
+| `/predict` | POST | `PatientAssessment` JSON | `PredictionResponse` | 24 nullable fields; `extra="forbid"`; range validation |
+| `/predict/batch` | POST | JSON array or CSV | `BatchPredictionResponse` | CSV requires `application/json` or `text/csv`; size limit absent |
+
+**VERIFIED** by live requests on 2026-11-28:
+- `/health` → 200 with `model=ready`, `preprocessor=ready`, `shap=ready`, `schema_compatible=true`, `feature_count=24`.
+- `/model` → 200 with `name=random_forest`, `version=e2efbaa03e21`, 24-feature schema, `datasets=["uci"]`.
+- `/predict` with a complete plausible row → 200, `prediction=ckd`, `ckd_score=0.9924`, `risk_band=HIGH`, `imputation_count=0`, top driver `hemo`.
+- `/predict` with `age=999` → 422 range error.
+- `/predict` with all fields `null` → 200, `prediction=ckd`, `ckd_score=0.7364`, `risk_band=HIGH`, `imputation_count=24`.
+
+### 4.3 Service invariants
+
+- The model, preprocessor, and SHAP background must agree on feature count, names, and order. `_verify_schema()` raises if they do not.
+- The request must contain **every** feature key. Missing keys raise `ValueError`; explicit `null` is allowed and imputed.
+- Malformed non-null values are distinguished from genuine nulls and rejected.
+- `/model` exposes SHA-256 hashes but **not** filesystem paths.
+- SHAP calls are serialised by a lock because the explainer is not assumed thread-safe.
+
+**VERIFIED** in `src/services/clinical_prediction.py`.
+
+### 4.4 Backend gaps
+
+- No auth, rate limiting, request-size limit, request IDs, or structured access logs.
+- CORS is hardcoded to `http://localhost:5173` and `http://127.0.0.1:5173`, ports of the removed frontend.
+- `/health` reports readiness, not dependency health; it cannot report a degraded SHAP backend.
+- No API tests in `tests/`; `fastapi.testclient` currently fails without `httpx2`.
+- No persistence or audit trail.
+
+---
+
+## 5. ML training and inference
+
+### 5.1 Training pipeline
+
+```mermaid
+flowchart LR
+    RAW["UCI CKD CSV<br/>400 rows, 24 features"] --> LOAD["load_raw_tabular<br/>drop id, coerce numerics"]
+    LOAD --> ENC["encode_tabular<br/>target clean + binary maps"]
+    ENC --> SPLIT["stratified split<br/>80/20, seed 42"]
+    SPLIT --> TRAIN["320 training rows"]
+    SPLIT --> TEST["80 test rows"]
+    TRAIN --> FIT["TabularPreprocessor.fit<br/>median / most_frequent / scaler"]
+    FIT --> CAND["compare candidates<br/>5-fold CV accuracy"]
+    CAND --> TUNE["GridSearchCV<br/>scoring=recall"]
+    TUNE --> EVAL["evaluate on test<br/>accuracy, recall, specificity, F1, AUC, Brier,<br/>Wilson CIs, threshold sweep"]
+    EVAL --> SAVE["save model + preprocessor +<br/>SHAP background + metrics + history"]
+    TEST --> EVAL
+```
+
+**VERIFIED** in `scripts/train_baseline.py`, `src/data/preprocess.py`, `src/models/tabular_model.py`.
+
+### 5.2 Candidate and tuning space
+
+| Candidate | Grid |
+|---|---|
+| Logistic regression | `C ∈ {0.01, 0.1, 1, 10}` |
+| Random forest | `n_estimators ∈ {100, 200}`, `max_depth ∈ {3, 5, None}` |
+| XGBoost | `n_estimators ∈ {100, 200}`, `max_depth ∈ {3, 5}`, `learning_rate ∈ {0.05, 0.1}` |
+
+Selection is by 5-fold cross-validated accuracy on the training split, then `GridSearchCV` with `scoring="recall"`. The saved winner is a random forest with 100 trees and `max_depth=3`.
+
+**VERIFIED** from the saved model and `metrics_history.jsonl` (`best_params: {"max_depth": "3", "n_estimators": "100"}`).
+
+### 5.3 Inference pipeline
+
+```mermaid
+flowchart LR
+    IN["24 raw fields<br/>null allowed"] --> CANON["_canonical_frame<br/>require all keys"]
+    CANON --> ENCODE["encoded_feature_frame<br/>binary map + numeric coercion"]
+    ENCODE --> CHECK["invalid-value check<br/>non-null → NaN is an error"]
+    CHECK --> IMP["numeric median<br/>binary mode"]
+    IMP --> SCALE["StandardScaler"]
+    SCALE --> PRED["model.predict<br/>threshold 0.5"]
+    SCALE --> PROBA["model.predict_proba<br/>tree-vote fraction"]
+    SCALE --> SHAP["TreeExplainer<br/>top 3 signed impacts"]
+    PRED --> OUT["prediction / score / band /<br/>imputed fields / drivers / disclaimer"]
+    PROBA --> OUT
+    SHAP --> OUT
+```
+
+### 5.4 Evaluation reality
+
+**VERIFIED:** the saved artifact reproduces `accuracy=0.975`, `recall=1.0`, `specificity=0.9333`, `AUC=0.9993`, `Brier=0.0214`, confusion `[[28,2],[0,50]]` on the 80-row test split.
+
+**NOT VERIFIED:** generalization to any other population. The test set is 80 rows from the same 400-row UCI source. One patient changes accuracy by 1.25 percentage points.
+
+### 5.5 Risk bands
+
+`config.RISK_BAND_BOUNDS = (0.35, 0.65)`: `<= 0.35` LOW, `>= 0.65` HIGH, otherwise MODERATE. This is a judgement call, not a fitted or validated threshold. The binary verdict still uses `model.predict()` at 0.5.
+
+**VERIFIED** in `config.py` and `tabular_model.risk_band`.
+
+---
+
+## 6. XAI workflow
+
+```mermaid
+flowchart TB
+    MODEL["Saved model"] --> DISPATCH{"Explainer dispatch"}
+    DISPATCH -->|"linear model"| LIN["LinearExplainer"]
+    DISPATCH -->|"tree model"| TREE["TreeExplainer"]
+    DISPATCH -->|"other"| KERN["KernelExplainer"]
+    BG["shap_background.joblib<br/>training background sample"] --> LIN
+    BG --> TREE
+    BG --> KERN
+    ROW["Transformed patient row"] --> LIN
+    ROW --> TREE
+    ROW --> KERN
+    LIN --> IMPACTS["Signed SHAP impacts<br/>positive = raises CKD risk"]
+    TREE --> IMPACTS
+    KERN --> IMPACTS
+    IMPACTS --> TOP["Top 3 features"]
+    TOP --> SENT["explanation_to_sentence<br/>sign-aware prose"]
+    TOP --> DRIVERS["shap_drivers[]<br/>feature, value, direction"]
+```
+
+**VERIFIED**
+- Explainer selection is capability-based, not hardcoded to one model family.
+- Sign fidelity is regression-tested: a feature that raises risk is never described as lowering it.
+- The API returns the top three drivers with `direction ∈ {raises_risk, lowers_risk, neutral}`.
+- SHAP is computed on the **transformed** row, so values are in scaled space; the API exposes the impact, not the raw clinical value.
+
+**Limitations**
+- No faithfulness or deletion/insertion test; SHAP is assumed to be a valid local attribution.
+- No global explanation, dependence plot, or subgroup explanation.
+- If a feature was imputed, its SHAP contribution is still shown and can dominate the top three.
+- `KernelExplainer` is slow and would need latency controls if a non-tree model is selected.
+- The explanation is associative, not causal.
+
+---
+
+## 7. Multimodal architecture (research only)
+
+```mermaid
+flowchart LR
+    TAB["Tabular rows<br/>UCI 400"] --> TMLP["Tabular MLP"]
+    IMG["Kidney CT images<br/>Cyst / Normal / Stone / Tumor"] --> RES["ResNet-18 encoder"]
+    TXT["Synthetic clinical notes<br/>generated from labels"] --> TFIDF["TF-IDF"]
+    TMLP --> CONCAT["Concatenate embeddings"]
+    RES --> CONCAT
+    TFIDF --> CONCAT
+    CONCAT --> HEAD["Binary CKD head"]
+    HEAD --> OUT["ckd / notckd"]
+    PAIR["Synthetic label-consistent pairing<br/>seed 42 train / 43 test"] -.-> IMG
+```
+
+**PROVISIONAL**
+- Imaging accuracy 83.9% comes from an earlier run; the current script defaults to 8 epochs, while the README says 3. The result cannot be reproduced without the Kaggle dataset.
+- Fusion accuracy 88.75% underperforms the 97.5% tabular baseline.
+- The pairing is synthetic: a tabular row is matched to an image of a compatible label, not to the same patient. The fusion result therefore measures plumbing and synthetic correlation, not clinical multimodal benefit.
+- Text is generated from the label, so text performance is not evidence about real notes.
+
+**VERIFIED:** the fusion and imaging modules are not imported by `ClinicalPredictionService` and cannot affect `/predict`.
+
+---
+
+## 8. Federated architecture (simulation only)
+
+```mermaid
+flowchart TB
+    DATA["Training split<br/>320 rows"] --> PART["partition_data<br/>3 disjoint shards"]
+    PART --> C1["Client 1<br/>CKDClient"]
+    PART --> C2["Client 2<br/>CKDClient"]
+    PART --> C3["Client 3<br/>CKDClient"]
+    C1 -->|"local SGD"| AGG["FedAvg<br/>10 rounds"]
+    C2 -->|"local SGD"| AGG
+    C3 -->|"local SGD"| AGG
+    AGG -->|"global parameters"| C1
+    AGG -->|"global parameters"| C2
+    AGG -->|"global parameters"| C3
+    AGG --> EVAL["Shared 80-row test set"]
+    EVAL --> ACC["98.75% federated<br/>vs 100% centralized<br/>logistic regression"]
+```
+
+**SIMULATION**
+- All clients run in one process via `flwr.simulation` on one machine. There is no network, no institution boundary, and no real data residency.
+- `ray.init(num_cpus=2)` and a hardcoded Windows spill directory (`C:\Temp`) make the runner machine-specific.
+- `Participation` correctly reports shortfalls when clients fail; this is a reporting strength.
+- No differential privacy, secure aggregation, client drift, or non-IID stress test.
+
+**VERIFIED:** the reported 98.75% vs 100% comparison is like-for-like logistic regression on the same split, per `scripts/train_federated.py`. It is **not** a clinical federated learning result.
+
+---
+
+## 9. Patient screening data flows
+
+### 9.1 CLI flow
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor P as Patient
+    participant CLI as chatbot.py
+    participant FSM as dialogue_fsm.py
+    participant SVC as prediction path
+    participant M as random forest
+
+    P->>CLI: start consultation
+    CLI->>FSM: build/advance DFA
+    FSM-->>CLI: next question (24 fields)
+    P->>CLI: answer or "unknown"
+    CLI->>CLI: parse + validate
+    CLI->>SVC: answers_to_feature_row
+    SVC->>M: score
+    M-->>SVC: class + probability
+    SVC-->>CLI: label, score, band, imputed fields, top drivers
+    CLI-->>P: result + caveats + disclaimer
+    Note over CLI: no persistence; process exit discards the session
+```
+
+**VERIFIED:** `python -m src.agent.chatbot` is the only interactive UI; `--show-fsm` prints the automaton.
+
+### 9.2 HTTP flow
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor C as Caller
+    participant API as FastAPI
+    participant S as ClinicalPredictionService
+    participant A as saved artifacts
+
+    C->>API: POST /predict (JSON)
+    API->>API: Pydantic validation
+    API->>S: predict_one
+    S->>A: model / preprocessor / background (loaded once)
+    S-->>API: response
+    API-->>C: 200 + disclaimer
+    Note over API: no auth, no persistence, no audit log, no rate limit
+```
+
+### 9.3 Batch flow
+
+```mermaid
+flowchart LR
+    CSV["CSV or JSON rows"] --> READ["read_input<br/>DatasetSpec mapping"]
+    READ --> SCORE["score_frame"]
+    SCORE --> OUT["append prediction, p_ckd,<br/>risk_band, n_imputed,<br/>optional top_drivers"]
+    OUT --> WARN["warn on rows with<br/>>50% imputed"]
+```
+
+**VERIFIED:** `scripts/predict.py` appends those columns and warns on heavy imputation. The API batch endpoint does not enforce a size limit.
+
+### 9.4 What happens to data
+
+- CLI: held in memory for the process; nothing written.
+- API: held in memory for the request; no database, no log of payloads by default.
+- Batch: reads a local file and writes a scored file; the caller controls retention.
+- Legacy frontend: removed; it used `sessionStorage` for drafts and did not persist to a server.
+
+**HISTORICAL** frontend detail is preserved in `docs/archive/frontend-v1/`.
+
+---
+
+## 10. Data and artifact inventory
+
+| Asset | Status | Evidence |
+|---|---|---|
+| `data/raw/uci_ckd.csv` | committed, 400 rows, CC BY 4.0 | `git ls-files` |
+| `data/raw/kidney_ct/` | present locally, 12,446 images, gitignored | directory count: Cyst 3709, Normal 5077, Stone 1377, Tumor 2283 |
+| `data/raw/kidney_ct_flat/` | duplicate download, gitignored | disk inspection |
+| `saved_models/tabular_model.joblib` | present, 120 KB, gitignored | file inspection |
+| `saved_models/tabular_preprocessor.joblib` | present, gitignored | file inspection |
+| `saved_models/shap_background.joblib` | present, gitignored | file inspection |
+| `saved_models/imaging_model.pt` | present, 44.8 MB, gitignored | file inspection |
+| `saved_models/fusion_model.pt` | present, gitignored | file inspection |
+| `saved_models/tabular_metrics.json` | present, gitignored | reproduced exactly |
+| `saved_models/metrics_history.jsonl` | present, gitignored | inspected |
+| Ethiopian data | **absent** | registry placeholder only |
+| Real clinical notes | **absent** | synthetic generation only |
+
+The API cannot start on a clean checkout until `scripts/train_baseline.py` is run. This is a reproducibility gap, not a bug in the loader.
+
+---
+
+## 11. Deployment topology today
+
+```mermaid
+flowchart LR
+    DEV["Developer machine<br/>Windows + venv"] --> UV["uvicorn :8000"]
+    DEV --> CLI["python -m src.agent.chatbot"]
+    DEV --> PYTEST["pytest"]
+    UV --> LOCAL["localhost only<br/>no TLS, no auth"]
+    GHA["GitHub Actions<br/>tests.yml"] --> PYTEST
+    GHA -.->|"no deploy job"| X["nothing"]
+```
+
+**VERIFIED:** there is no Dockerfile, no compose file, no cloud manifest, no deploy workflow, and no monitoring. CI runs tests only.
+
+---
+
+## 12. Architectural invariants worth keeping
+
+1. **One inference path.** CLI, API, and batch share `ClinicalPredictionService`.
+2. **One preprocessing definition.** `encoded_feature_frame` + saved `TabularPreprocessor`; no per-caller reimplementation.
+3. **Fit on train only.** The preprocessor is fit after the split.
+4. **Artifacts are self-describing.** The preprocessor carries feature names/order.
+5. **Schema mismatch fails closed.** Service construction raises rather than scoring.
+6. **Metrics are generated, not hand-copied.** `MODEL_CARD.md` is produced from `tabular_metrics.json`.
+7. **Server paths never leave the server.** `/model` exposes hashes, not paths.
+8. **Research modules are isolated.** They cannot silently change the live tabular prediction.
+
+---
+
+## 13. What is deliberately absent
+
+- Frontend (removed 2026-11-28)
+- Authentication / authorization
+- Database / patient records / audit log
+- Model registry / release process
+- Monitoring / alerting / drift detection
+- Docker / infrastructure-as-code
+- Real Ethiopian data
+- Real paired multimodal data
+- Clinical validation or regulatory review
+
+These absences are not oversights to hide; they define the distance between the current prototype and a deployable system.
+
+---
+
+## 14. Evidence commands
+
+```powershell
+venv\Scripts\python.exe -m pytest -q
+venv\Scripts\python.exe -m uvicorn api.main:app --port 8000
+# then GET /health, /model, POST /predict
+git ls-files
+git status --short
+```
+
+**Last verified:** 2026-11-28, `242 passed, 3 warnings in 25.46s`.

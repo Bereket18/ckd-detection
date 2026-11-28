@@ -1,0 +1,258 @@
+# TECHNICAL DEBT — EthioCKD-Agent
+
+**As of:** 2026-11-28
+**Status:** current-state register. Items marked HISTORICAL are retained for context; they are not open work unless re-opened deliberately.
+
+**Severity:** Critical (patient harm / data loss / security), High (blocks credible use), Medium (slows delivery or erodes trust), Low (hygiene).
+**Effort:** S (hours–days), M (1–2 weeks), L (3–6 weeks), XL (multi-month).
+
+---
+
+## 1. Debt summary
+
+| Severity | Count | Theme |
+|---|---|---|
+| Critical | 3 | Empty input → HIGH; no auth; no external validation for the stated use |
+| High | 9 | Calibration, API tests, artifacts, manifest, imaging/text claims, 80-row evidence, privacy, observability |
+| Medium | 12 | Portability, CORS, fairness, XAI faithfulness, duplicate data, docs drift, batch limits, dependency hygiene |
+| Low | 8 | Repo hygiene, stale branches, historical links, naming, license checks |
+
+**The interest rate is not uniform.** TD-01 (all-null HIGH) is compounding: every demo, screenshot, or pilot that uses the current API can produce a confident false result. TD-07 (artifacts gitignored) is a reproducibility tax paid on every clean checkout. TD-20 (docs drift) is a trust tax paid every time a reader finds a contradiction.
+
+---
+
+## 2. Critical debt
+
+### TD-01 — All-null and low-evidence input produces a HIGH-risk verdict
+- **Evidence (VERIFIED):** `POST /predict` with 24 nulls → `prediction="ckd"`, `ckd_score=0.7364`, `risk_band="HIGH"`, `imputation_count=24`. `age=40` alone → HIGH, 23 imputed.
+- **Cause:** `TabularPreprocessor` imputes every missing numeric with the training median and every binary with the mode; the service then scores unconditionally. `imputation_count` is reported but not enforced.
+- **Impact:** False reassurance or false alarm from non-answers; unusable as a screening tool; unsafe in any patient-facing context.
+- **Fix:** Add `EvidencePolicy` before inference; require a clinically agreed core panel; cap imputation; return `insufficient_data` / `low_evidence` with no band. Add tests for 0, 1, half, and core-complete rows. Update API schema, CLI, batch, and report.
+- **Effort:** S–M.
+- **Blocking:** every deployment, every patient-facing UI, every clinical claim.
+- **Owner:** Backend + clinical review.
+
+### TD-02 — No authentication or authorization
+- **Evidence (VERIFIED):** no auth dependency, no session, no role, no tenant in `api/`.
+- **Impact:** Anyone who can reach the port can score and read model metadata; no audit trail; unsafe for clinic or public deployment.
+- **Fix:** Decide patient-kiosk vs clinician modes. Clinician mode: OIDC + roles + audit. Patient mode: network isolation, rate limits, no persistence, explicit privacy notice. Do not expose the current service publicly.
+- **Effort:** M–L.
+- **Blocking:** any real deployment.
+
+### TD-03 — The stated Ethiopian use case has no Ethiopian validation
+- **Evidence (VERIFIED):** `src/data/datasets.py` has an `ethiopian` spec with an empty `column_map`; no Ethiopian rows; README says the data request is pending. All metrics are UCI.
+- **Impact:** Clinical relevance and external validity are **NOT VERIFIED**. The project's headline framing outruns its evidence.
+- **Fix:** Obtain the St. Paul's dataset under a data-use agreement, implement the real mapping, freeze the model, evaluate once, and report calibration/subgroups. Until then, label every claim as UCI-only.
+- **Effort:** L (mostly partnership/legal).
+- **Blocking:** clinical claims, publication claims, deployment in Ethiopia.
+
+---
+
+## 3. High debt
+
+### TD-04 — `p_ckd` is not calibrated
+- **Evidence (VERIFIED):** `tabular_model.py` documents that `predict_proba` is the fraction of trees voting CKD. Brier is measured (0.0214) but no calibration is fitted. `MODEL_CARD.md` discloses the caveat.
+- **Impact:** A score of 0.80 is not "80% chance"; the band can be over-trusted.
+- **Fix:** Calibrate on a validation split (isotonic/Platt), store the calibrator in the bundle, report reliability and Brier before/after. If calibration is rejected, rename the field and remove probability language.
+- **Effort:** M.
+- **Blocking:** patient-facing probability display.
+
+### TD-05 — No API tests; `TestClient` is unavailable
+- **Evidence (VERIFIED):** `tests/` has no API test file; `TestClient` raises `RuntimeError` requiring `httpx2`, which is not in requirements. API smoke tests were run manually with a live uvicorn + `requests`.
+- **Impact:** Contract regressions are invisible; the removed frontend was the only consumer-side guard.
+- **Fix:** Add the test dependency, test all endpoints, validation failures, abstention, batch CSV/JSON, path redaction. Build a tiny fixture model so tests do not need `saved_models/`.
+- **Effort:** S–M.
+- **Blocking:** safe API changes.
+
+### TD-06 — Clean checkout cannot serve the API
+- **Evidence (VERIFIED):** `saved_models/*` is gitignored; `ClinicalPredictionService.from_artifacts` requires model, preprocessor, and SHAP background. A fresh clone has none.
+- **Impact:** Reproducibility gap; onboarding requires a training run; CI does not validate the serving path.
+- **Fix:** Add a documented bootstrap (`make artifacts` / `scripts/bootstrap_demo.py`) that trains and verifies; or publish a checksummed model bundle as a release asset with a manifest.
+- **Effort:** M.
+- **Blocking:** reproducible demos, deployment.
+
+### TD-07 — No model bundle manifest or registry
+- **Evidence (VERIFIED):** `/model` exposes SHA-256 prefixes, but there is no file tying the code commit, data hash, feature schema, metrics, and artifact hashes together. `metrics_history.jsonl` is append-only but not a release record.
+- **Impact:** Manual rollback, ambiguous provenance, model-card drift.
+- **Fix:** Bundle manifest + `verify_bundle.py` + promotion checklist; record code commit, data hash, metrics hash, artifact hashes, training command.
+- **Effort:** M.
+- **Blocking:** auditable releases.
+
+### TD-08 — Imaging result is not a CKD result, and the epoch count drifted
+- **Evidence (VERIFIED):** the Kaggle CT classes are Cyst/Normal/Stone/Tumor, not CKD. `scripts/train_imaging.py` defaults to 8 epochs; README describes "3 epochs + class weights" for the 83.9% run. The result is labelled PROVISIONAL.
+- **Impact:** Misleading multimodal narrative; unreproducible number.
+- **Fix:** Rename the experiment to "kidney CT abnormality classification"; re-run on the corrected pipeline, record epochs and seed, update the model card, and stop citing it as CKD evidence.
+- **Effort:** M (plus dataset download).
+- **Blocking:** any multimodal claim.
+
+### TD-09 — Text modality is synthetic
+- **Evidence (VERIFIED):** `generate_synthetic_notes` creates notes from labels; TF-IDF is fit on them; 3 tests.
+- **Impact:** No evidence about real clinical text; potential privacy illusion ("we handle notes") without de-identification.
+- **Fix:** Remove from clinical claims. If pursued, use governed real notes, de-identification, Amharic handling, and a proper clinical NLP evaluation.
+- **Effort:** XL if pursued.
+- **Blocking:** text/multimodal claims.
+
+### TD-10 — Fusion is a negative result built on synthetic pairing
+- **Evidence (VERIFIED):** fusion 88.75% vs 97.5% tabular; pairing is label-consistent synthetic (seed 42 train, 43 test).
+- **Impact:** The result tests plumbing, not clinical multimodal benefit; citing it as "multimodal AI" is misleading.
+- **Fix:** Keep as a documented negative result; rebuild only with genuinely paired data and a clinical question where imaging adds information.
+- **Effort:** XL.
+- **Blocking:** multimodal claims.
+
+### TD-11 — Evidence base is one 80-row test split
+- **Evidence (VERIFIED):** `n_train=320`, `n_test=80`, single stratified split, seed 42. Wilson CIs are 4–20 points wide. No nested CV, no repeated splits, no external test.
+- **Impact:** Model comparison and threshold choices are underpowered; one patient moves accuracy 1.25 points.
+- **Fix:** Repeated nested CV, bootstrap CIs, external validation, pre-registered primary metric.
+- **Effort:** M–L.
+- **Blocking:** scientific claims.
+
+### TD-12 — No fairness or subgroup reporting
+- **Evidence (VERIFIED):** no subgroup metrics in `tabular_metrics.json` or `MODEL_CARD.md`.
+- **Impact:** Unknown differential performance; a screening tool can widen disparities.
+- **Fix:** Report sensitivity/specificity/calibration by available subgroups; document missing attributes; add a fairness section to the model card.
+- **Effort:** M.
+- **Blocking:** clinical/ethics review.
+
+### TD-13 — No observability
+- **Evidence (VERIFIED):** no structured access logs, request IDs, metrics endpoint, latency tracking, drift monitoring, or alerting.
+- **Impact:** Failures and silent degradation are invisible; no data for operations.
+- **Fix:** JSON logs without payloads, request IDs, `/metrics`, latency/error/abstention counters, a simple alert, and a drift report.
+- **Effort:** M.
+- **Blocking:** production operations.
+
+---
+
+## 4. Medium debt
+
+### TD-14 — CORS is hardcoded to the removed frontend's ports
+- **Evidence (VERIFIED):** `api/main.py` allows only `http://localhost:5173` and `http://127.0.0.1:5173`.
+- **Impact:** Confusing for a replacement frontend; no environment configurability.
+- **Fix:** Read allowed origins from config/env; default to none; document per environment.
+- **Effort:** S.
+
+### TD-15 — Federated runner is machine-specific
+- **Evidence (VERIFIED):** `src/federated/server.py` hardcodes `C:\Temp` for Ray object spilling and `ray.init(num_cpus=2)`.
+- **Impact:** Fails or behaves differently on Linux/macOS; CI does not run federated training.
+- **Fix:** Use a temp directory from `tempfile`, make CPU count configurable, document resource requirements.
+- **Effort:** S.
+
+### TD-16 — Duplicate CT dataset copies
+- **Evidence (VERIFIED):** `data/raw/kidney_ct/` and `data/raw/kidney_ct_flat/` each contain ~12,446 images; both gitignored.
+- **Impact:** Disk bloat, ambiguous canonical source, slower onboarding.
+- **Fix:** Choose one canonical layout, write a manifest with counts/checksums, remove the duplicate after confirmation.
+- **Effort:** S.
+
+### TD-17 — Batch endpoint has no size or row limit
+- **Evidence (VERIFIED):** `POST /predict/batch` accepts CSV/JSON; no explicit limit in application code.
+- **Impact:** Memory/CPU exhaustion; SHAP on a large batch is especially expensive.
+- **Fix:** Enforce max bytes/rows at the proxy and app; cap SHAP batch explanations; return a clear error.
+- **Effort:** S.
+
+### TD-18 — SHAP explanations lack faithfulness testing and imputation awareness
+- **Evidence (VERIFIED):** sign-fidelity tests exist; there is no deletion/insertion faithfulness test, no global explanation, and imputed features can appear in the top three without a warning.
+- **Impact:** Explanations may be arithmetically correct but misleading; patients may over-trust them.
+- **Fix:** Add faithfulness tests, an "explanation uses imputed inputs" flag, and global/subgroup summaries. Do not call SHAP causal.
+- **Effort:** M.
+
+### TD-19 — Risk-band thresholds are a judgement call
+- **Evidence (VERIFIED):** `RISK_BAND_BOUNDS = (0.35, 0.65)` in `config.py`; documented as a judgement, not fitted.
+- **Impact:** Bands can imply clinical meaning that was never validated.
+- **Fix:** Derive thresholds from a decision-curve or clinical utility analysis on validation data; label them as provisional until then.
+- **Effort:** M.
+
+### TD-20 — Documentation drift
+- **Evidence (VERIFIED):** README previously said "134 tests" and "242 tests" in different places; it said imaging used 3 epochs while the script uses 8; `REPOSITORY_GOVERNANCE.md` said 475 tests; frontend docs variously said 181 and 513 tests. Some were corrected in this pass, but the class of defect remains.
+- **Impact:** Readers cannot trust numbers; the project's core differentiator is honesty.
+- **Fix:** Generate counts where possible; add a docs check that greps stale numbers; make each fact single-sourced; review docs in the same PR as behaviour.
+- **Effort:** S–M (ongoing).
+
+### TD-21 — No end-to-end tests after frontend removal
+- **Evidence (VERIFIED):** no Playwright suite; no browser test; backend tests do not exercise HTTP.
+- **Impact:** The next frontend can regress the patient journey silently.
+- **Fix:** Add a small Playwright suite: complete assessment, low-evidence path, error path, report, keyboard-only flow.
+- **Effort:** M.
+- **Blocking:** frontend release.
+
+### TD-22 — Dependency hygiene
+- **Evidence (VERIFIED):** exact pins for direct dependencies, but no full lockfile or hashes; `httpx2` is a non-obvious test dependency; `torch==2.13.0` is large; CI installs both requirements files even though most tests do not need torch.
+- **Impact:** Slow CI, supply-chain ambiguity, environment drift.
+- **Fix:** Add a lockfile (pip-tools/uv) with hashes, split test/runtime/dev requirements, and document the CPU torch index.
+- **Effort:** M.
+
+### TD-23 — `/health` is not a real health check
+- **Evidence (VERIFIED):** it reports constants after a successful load; it does not probe the model, disk, or SHAP runtime.
+- **Impact:** Orchestrators cannot distinguish "loaded once" from "currently usable".
+- **Fix:** Add liveness vs readiness; probe a tiny inference and SHAP call; report dependency status and build version.
+- **Effort:** S.
+
+### TD-24 — No privacy/consent/retention implementation
+- **Evidence (VERIFIED):** no privacy notice, consent record, retention job, deletion endpoint, or audit log.
+- **Impact:** Any real patient use is ethically and legally incomplete.
+- **Fix:** See feature 1.7; default to no persistence, add minimal consent/audit if follow-up is enabled.
+- **Effort:** M–L.
+- **Blocking:** real patient use.
+
+### TD-25 — No license/security CI checks
+- **Evidence (VERIFIED):** `tests.yml` runs pytest only; no dependency scan, secret scan, container scan, or license check. `License.txt` exists; README says MIT.
+- **Impact:** Supply-chain and licensing issues can enter unnoticed.
+- **Fix:** Add dependency/secret scanning and a license check; keep the existing test job.
+- **Effort:** S.
+
+---
+
+## 5. Low debt and accepted debt
+
+| ID | Item | Decision |
+|---|---|---|
+| TD-26 | Many stale feature branches | Keep for history; prune only with owner approval. Do not force-push or rewrite. |
+| TD-27 | `.kiro/` ignored editor state | Keep ignored; it is not source. Do not add to repo. |
+| TD-28 | Historical docs reference removed paths | Accepted. `docs/archive/frontend-v1/README.md` warns readers; rewriting history would be worse. |
+| TD-29 | Removed frontend leaves no UI | **Accepted intentionally.** Replacement is planned; CLI/API remain. |
+| TD-30 | `AUDIT.md` and `GITHUB_REPOSITORY_AUDIT.md` contain stale statements | Historical documents are frozen by policy; current docs supersede them. |
+| TD-31 | Windows-first scripts (`setup.ps1`, `C:\Temp`) | Document Windows as the primary dev environment; fix hardcoded paths before Linux deployment. |
+| TD-32 | No changelog/release process | Add when the first deployable bundle exists; not useful before. |
+| TD-33 | Frontend docs are 265 KB of archived material | Keep; the cost is disk, the benefit is preserved reasoning. |
+
+---
+
+## 6. Fix order (dependency-aware)
+
+```mermaid
+flowchart LR
+    A["TD-01 evidence policy"] --> B["TD-05 API tests"]
+    A --> C["TD-04 calibration"]
+    B --> D["TD-06 artifacts/bootstrap"]
+    C --> D
+    D --> E["TD-07 manifest"]
+    A --> F["TD-24 privacy"]
+    B --> G["TD-13 observability"]
+    F --> H["TD-02 auth"]
+    E --> I["TD-03 external validation"]
+    C --> I
+    I --> J["TD-12 fairness"]
+    I --> K["TD-19 thresholds"]
+    G --> L["TD-21 e2e"]
+    E --> M["TD-08/09/10 research claims"]
+```
+
+**Do first:** TD-01, TD-05, TD-04.
+**Do before any deployment:** TD-02, TD-06, TD-07, TD-13, TD-24.
+**Do before any clinical claim:** TD-03, TD-11, TD-12.
+**Do before any multimodal claim:** TD-08, TD-09, TD-10.
+
+---
+
+## 7. Debt that should not be "paid" by adding scope
+
+Some debt is better deleted than fixed:
+
+- The synthetic text pipeline should not be expanded into a real NLP program without a clinical question and governed data.
+- The fusion model should not be tuned to beat the tabular baseline on synthetic pairing; that would optimise the wrong target.
+- The federated simulation should not be scaled up on one machine and presented as multi-site evidence.
+- The frontend should not be rebuilt at the old size; the replacement should be smaller.
+
+---
+
+## 8. Evidence and maintenance
+
+This register is based on the audit dated 2026-11-28. Re-verify any item before relying on it. The current test baseline is **242 passed, 3 warnings**. The API was smoke-tested live; there is still no API test suite. Update this file when an item is fixed, and link the commit or PR that fixed it.

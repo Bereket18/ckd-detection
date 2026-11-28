@@ -97,11 +97,11 @@ This project uses [Conventional Commits](https://www.conventionalcommits.org/).
 feat(api): add /predict/batch endpoint with CSV and JSON support
 fix(api): redact filesystem paths from /model artifact metadata
 docs(readme): rebuild project README as engineering showcase
-ci(frontend): add TypeScript, ESLint, Vitest, and build workflow
-chore(gitignore): close root node_modules and .env gaps
+ci(api): add contract tests for the four endpoints
+chore(gitignore): close .env gaps
 refactor(agent): extract dialogue FSM from chatbot loop
 test(pipeline): add preprocessing leakage regression test
-feat(frontend): implement Phase 2 component architecture
+feat(web): implement the patient assessment shell
 ```
 
 ### What not to write
@@ -132,7 +132,7 @@ Use the template in `.github/pull_request_template.md`. Fill in every section. T
 
 ### Checklist before marking ready
 
-- CI passes (both `tests` and `frontend` if you touched frontend code)
+- CI passes (`tests`; plus the replacement frontend's own workflow if one exists)
 - No secrets in any committed file
 - Commit messages follow Conventional Commits
 - Documentation updated if any user-visible behaviour changed
@@ -284,7 +284,7 @@ These rules exist because this project reports measured numbers that could influ
 
 5. **Confidence intervals are not decoration.** On 80 test rows, one misclassified patient moves accuracy by 1.25 points. A bare point estimate implies precision the sample cannot support. Every reported metric includes its Wilson 95% CI.
 
-6. **The calibration caveat is always stated.** `p_ckd` is the fraction of trees voting for CKD, not a calibrated probability. 0.80 does not mean 80% of such patients have CKD. The agent and the frontend both state this every time they display the score.
+6. **The calibration caveat is always stated.** `p_ckd` is the fraction of trees voting for CKD, not a calibrated probability. 0.80 does not mean 80% of such patients have CKD. The agent states this every time it displays the score.
 
 ---
 
