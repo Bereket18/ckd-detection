@@ -1,11 +1,14 @@
 # EthioCKD-Agent
 
 [![tests](https://github.com/Bereket18/ckd-detection/actions/workflows/tests.yml/badge.svg)](https://github.com/Bereket18/ckd-detection/actions/workflows/tests.yml)
-[![frontend](https://github.com/Bereket18/ckd-detection/actions/workflows/frontend.yml/badge.svg)](https://github.com/Bereket18/ckd-detection/actions/workflows/frontend.yml)
 
 **Explainable federated multimodal learning for early detection of Chronic Kidney Disease**
 
-An end-to-end research engineering system: a Python ML pipeline, a conversational CLI agent, a FastAPI inference backend, and a React web frontend — all honest about what is verified, what is provisional, and what is a simulation.
+An end-to-end research engineering system: a Python ML pipeline, a conversational CLI agent, and a
+FastAPI inference backend — all honest about what is verified, what is provisional, and what is a
+simulation. The legacy React frontend was removed on 2026-11-28; no web UI currently ships. See
+[FRONTEND_REMOVAL_REPORT.md](FRONTEND_REMOVAL_REPORT.md) and
+[PROPOSED_ARCHITECTURE.md](PROPOSED_ARCHITECTURE.md).
 
 ---
 
@@ -43,44 +46,39 @@ All figures are from an 80-row held-out test set with Wilson 95% confidence inte
 ┌─────────────────────────────────────────────────────────┐
 │                     Interfaces                           │
 │                                                          │
-│  CLI Agent (Python)          Web Frontend (React)        │
-│  src/agent/chatbot.py        ckd-frontend/src/           │
-│  Conversational Q&A,         Assessment form, results,   │
-│  SHAP explanations           explainability views        │
+│  CLI Agent (Python)          HTTP API (FastAPI)          │
+│  src/agent/chatbot.py        api/                        │
+│  Conversational Q&A,         /health  /model             │
+│  SHAP explanations           /predict /predict/batch     │
 └────────────────┬────────────────────┬───────────────────┘
-                 │                    │ HTTP /api/*
-                 │              ┌─────▼──────────┐
-                 │              │  FastAPI (*)    │
-                 │              │  api/           │
-                 │              │  /health        │
-                 │              │  /model         │
-                 │              │  /predict       │
-                 │              │  /predict/batch │
-                 └──────────────┴────────┬────────┘
-                                         │
-                        ┌────────────────▼────────────────┐
-                        │    ClinicalPredictionService     │
-                        │    src/services/                 │
-                        │    Loads artifacts, scores,      │
-                        │    explains via SHAP             │
-                        └────────────────┬────────────────┘
-                                         │
-              ┌──────────────────────────▼──────────────────────────┐
-              │                  ML Pipeline                         │
-              │                                                      │
-              │  src/data/          src/models/      src/explain/   │
-              │  preprocess.py      tabular_model    shap_utils.py  │
-              │  datasets.py        imaging_model    (SHAP v0.51)   │
-              │  load_tabular.py    text_model                      │
-              │  pair_modalities.py fusion_model                    │
-              │                                                      │
-              │  src/federated/     src/agent/                      │
-              │  Flower FedAvg      dialogue_fsm.py                 │
-              │  simulation         DFA-driven Q&A                  │
-              └──────────────────────────────────────────────────────┘
+                 │                    │
+                 └──────────┬─────────┘
+                            │
+              ┌─────────────▼────────────────┐
+              │  ClinicalPredictionService   │
+              │  src/services/               │
+              │  Loads artifacts, scores,    │
+              │  explains via SHAP           │
+              └─────────────┬────────────────┘
+                            │
+              ┌─────────────▼──────────────────────────────────────┐
+              │                  ML Pipeline                       │
+              │                                                    │
+              │  src/data/          src/models/      src/explain/ │
+              │  preprocess.py      tabular_model    shap_utils.py│
+              │  datasets.py        imaging_model    (SHAP v0.51) │
+              │  load_tabular.py    text_model                    │
+              │  pair_modalities.py fusion_model                  │
+              │                                                    │
+              │  src/federated/     src/agent/                    │
+              │  Flower FedAvg      dialogue_fsm.py               │
+              │  simulation         DFA-driven Q&A                │
+              └────────────────────────────────────────────────────┘
 ```
 
-`(*)` The FastAPI backend, the React frontend, and the CLI agent are all on `main`.
+The FastAPI backend and the CLI agent are on `main`. The legacy React frontend was removed on
+2026-11-28; its specifications are archived at
+[docs/archive/frontend-v1/](docs/archive/frontend-v1/README.md).
 
 ---
 
@@ -153,16 +151,17 @@ Four endpoints verified against a live server:
 | `POST /predict` | Single patient assessment with optional SHAP explanation |
 | `POST /predict/batch` | CSV or JSON batch scoring |
 
-### React frontend
+### Frontend status
 
-Vite 8 · React 19 · TypeScript (strict) · Tailwind 4 · React Router 7 · Zod validation · TanStack Query
+**No web frontend currently ships.** The legacy React application was removed on 2026-11-28 after
+its own gates passed (513 Vitest tests, TypeScript strict, ESLint zero-warning). The removal was a
+scope decision, not a quality verdict. Its reusable patterns — schema-driven intake, accessible
+navigation, path redaction, bilingual patient copy — are preserved in the archived specification and
+carried forward as recommendations, not as current capability.
 
-- Schema-driven assessment form (field list and order from `/model`, ranges and enums from `/openapi.json` — no hardcoded field list)
-- Results page with risk band, CKD score, confidence caveat, SHAP explanation
-- Provenance system: VERIFIED / PROVISIONAL / SIMULATION / PLANNED / NOT VERIFIED badges throughout the UI
-- WCAG 2.1 AA accessibility: skip links, ARIA landmarks, focus management, keyboard navigation
-- Security: a path filter blocks server-supplied filesystem paths from ever rendering in the browser
-- 513 Vitest tests across 21 suites, run in CI by `.github/workflows/frontend.yml`
+The current user-facing interfaces are the CLI agent and the FastAPI `/docs` page. A replacement is
+proposed in [PROPOSED_ARCHITECTURE.md](PROPOSED_ARCHITECTURE.md) and
+[FEATURE_RECOMMENDATIONS.md](FEATURE_RECOMMENDATIONS.md).
 
 ---
 
@@ -231,7 +230,7 @@ python -m src.agent.chatbot         # run a consultation
 # Heavier dependencies (imaging, federated learning, SHAP)
 make setup-advanced
 
-# Test suite (134 tests)
+# Test suite (242 tests)
 make test
 ```
 
@@ -266,19 +265,11 @@ uvicorn api.main:app --port 8000
 # → http://localhost:8000/docs
 ```
 
-### React frontend
+### Frontend
 
-```bash
-cd ckd-frontend
-npm ci
-npm run dev
-# → http://localhost:5173
-```
-
-`.env.development` is committed and needs no editing: it sets
-`VITE_API_BASE_URL=/api`, and the Vite dev proxy forwards `/api/*` to FastAPI on
-:8000, so the browser makes a same-origin request and CORS is never exercised.
-Start the backend first, or `/health` reports the API as unavailable.
+There is no frontend to start. Use the API documentation at `http://localhost:8000/docs`, the CLI
+agent, or `scripts/predict.py` for batch scoring. Any replacement frontend is future work; see
+[DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md).
 
 ---
 
@@ -314,14 +305,7 @@ api/                         # FastAPI application
   schemas.py                 # Pydantic models for all 24 fields + response types
   routes/
     health.py · model.py · assessment.py
-ckd-frontend/                # React web frontend (Vite 8 · React 19 · Tailwind 4)
-  src/
-    components/              # layout, UI primitives, provenance labels
-    routes/                  # page-level components, one per product area
-    lib/                     # API client, query hooks, state, storage
-    types/                   # TypeScript types mirroring the backend contract
-    content/                 # editorial copy; key parity with /model is tested
-  tests/                     # Vitest suite (513 tests)
+docs/archive/frontend-v1/    # HISTORICAL: removed frontend specifications
 scripts/
   train_baseline.py          # trains, evaluates, gates on recall, saves metrics + provenance
   predict.py                 # batch scoring: score a CSV, and evaluate it if it has labels
@@ -342,7 +326,8 @@ AUDIT.md                     # engineering audit + full record of every fix appl
 ## Model limitations
 
 - **80 test rows.** Every confidence interval is 4–20 points wide. Differences of one or two patients between components are not distinguishable at this sample size.
-- **`p_ckd` is not a calibrated probability.** It is the fraction of random-forest trees voting for CKD. 0.80 does not mean 80% of such patients have CKD. The agent and frontend both state this every time they display the score.
+- **`p_ckd` is not a calibrated probability.** It is the fraction of random-forest trees voting for CKD. 0.80 does not mean 80% of such patients have CKD. The agent states this every time it displays the score.
+- **Missing data is dangerous.** An all-null assessment currently returns a `HIGH` band because the preprocessor imputes all 24 fields. A score built from mostly imputed inputs is not evidence. This is tracked as the top P0 debt item in [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md); do not deploy the API without a minimum-evidence guard.
 - **Fusion underperforms the tabular baseline** because the tabular-imaging pairing is synthetic. This is documented, not hidden.
 - **The multi-dataset ingestion path is tested but not yet exercised on real foreign data.** The registered `ethiopian` spec is a placeholder whose column mapping has never been checked against the actual file — because the file has not arrived.
 - **Federated learning is a local simulation.** Three clients on one machine. No real network, no real institution separation.
@@ -371,9 +356,15 @@ Every number in this repository is from an actual executed run. Results are labe
 | [README.md](README.md) | This file — project overview |
 | [AUDIT.md](AUDIT.md) | Engineering audit: 23 findings, all closed, with evidence |
 | [MODEL_CARD.md](MODEL_CARD.md) | Model card: intended use, metrics, limitations, calibration caveat |
-| [FRONTEND_PLAN.md](FRONTEND_PLAN.md) | Frontend requirements (authoritative) |
-| [FRONTEND_ARCHITECTURE.md](FRONTEND_ARCHITECTURE.md) | Frontend design, routes, ADRs |
-| [FRONTEND_TEST_PLAN.md](FRONTEND_TEST_PLAN.md) | Frontend test matrix |
+| [PROJECT_AUDIT.md](PROJECT_AUDIT.md) | Full audit, scorecard, findings, risks |
+| [CURRENT_ARCHITECTURE.md](CURRENT_ARCHITECTURE.md) | What the repository actually contains now |
+| [PROPOSED_ARCHITECTURE.md](PROPOSED_ARCHITECTURE.md) | Proposed replacement architecture |
+| [FEATURE_RECOMMENDATIONS.md](FEATURE_RECOMMENDATIONS.md) | Prioritised feature set |
+| [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md) | Debt register with evidence and fixes |
+| [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md) | Phased delivery plan |
+| [RESEARCH_AND_METHODOLOGY_REVIEW.md](RESEARCH_AND_METHODOLOGY_REVIEW.md) | Methods, validity, novelty review |
+| [FRONTEND_REMOVAL_REPORT.md](FRONTEND_REMOVAL_REPORT.md) | Frontend removal scope and evidence |
+| [docs/archive/frontend-v1/](docs/archive/frontend-v1/README.md) | HISTORICAL: removed frontend specifications |
 | [data/README.md](data/README.md) | Data sourcing, licensing, ingestion walkthrough |
 | [REPOSITORY_GOVERNANCE.md](REPOSITORY_GOVERNANCE.md) | Development conventions |
 | [GITHUB_REPOSITORY_AUDIT.md](GITHUB_REPOSITORY_AUDIT.md) | Repository professionalization audit |

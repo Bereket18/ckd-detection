@@ -1,8 +1,8 @@
 """
-Sprint 6: the conversational agent -- the only "interface" this
-project has. No web frontend, no backend API: this runs directly
-as `python -m src.agent.chatbot` and talks to the trained model in
-the same process.
+Sprint 6: the conversational agent -- the CLI interface for this
+project. A FastAPI service (`api/`) exposes the same inference path
+over HTTP; this module runs directly as `python -m src.agent.chatbot`
+and talks to the trained model in the same process.
 
 Design choice (see project discussion): guided Q&A, not free-form
 LLM parsing, because accuracy is the priority and a scripted

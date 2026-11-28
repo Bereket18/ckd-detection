@@ -1,6 +1,12 @@
-# Archived — original frontend specification
+# Archived - original frontend specification
 
 Historical record. **Nothing here is authoritative and nothing should be implemented from it.**
+
+> **Second-order archive (2026-11-28).** The frontend these documents eventually fed was itself
+> removed. The v1 requirements, architecture, and test plan now live in
+> [`../frontend-v1/`](../frontend-v1/README.md), and the removal is recorded in
+> [`FRONTEND_REMOVAL_REPORT.md`](../../../FRONTEND_REMOVAL_REPORT.md). The links below point at the
+> v1 archive, not at live project documents.
 
 These three documents were the first specification written for the CKD web frontend, produced
 through an IDE-assisted spec workflow before any frontend code existed. They described a narrow
@@ -14,16 +20,16 @@ calibrated probability — because the backend itself states it is not one.
 
 | | This archive | What replaced it |
 |---|---|---|
-| Requirements | `requirements.md` — 10 requirements, 70 acceptance criteria | [FRONTEND_PLAN.md](../../../FRONTEND_PLAN.md) |
-| Design | `design.md` — tabbed single page, React 18, hand-written CSS | [FRONTEND_ARCHITECTURE.md](../../../FRONTEND_ARCHITECTURE.md) |
-| Tasks | `tasks.md` — 91 tasks, 11 completed | superseded; not scheduled |
+| Requirements | `requirements.md` - 10 requirements, 70 acceptance criteria | [FRONTEND_PLAN.md](../frontend-v1/FRONTEND_PLAN.md) (historical) |
+| Design | `design.md` - tabbed single page, React 18, hand-written CSS | [FRONTEND_ARCHITECTURE.md](../frontend-v1/FRONTEND_ARCHITECTURE.md) (historical) |
+| Tasks | `tasks.md` - 91 tasks, 11 completed | superseded; not scheduled |
 
 Roughly 45 of the 70 acceptance criteria were verified against the live backend and carried
 forward — the 24 field ranges and enums, the error taxonomy, the SHAP presentation rules, the
 accessibility floor. Nine were rejected because the backend contradicts them or has no data to
 satisfy them. One requirement (CSV batch upload) moved to the Research Lab area. Every decision is
 recorded, requirement by requirement, in
-[FRONTEND_REQUIREMENTS_RECONCILIATION.md](../../../FRONTEND_REQUIREMENTS_RECONCILIATION.md).
+[FRONTEND_REQUIREMENTS_RECONCILIATION.md](../frontend-v1/FRONTEND_REQUIREMENTS_RECONCILIATION.md).
 
 ## Why these files moved here
 

@@ -85,8 +85,7 @@ class ClinicalPredictionService:
         metrics = tabular_model.load_metrics(paths["metrics"]) or {}
         # The sha256 is kept for integrity verification; the absolute filesystem
         # path is deliberately excluded. Exposing it via the /model endpoint would
-        # leak server directory layout to any API caller (AUDIT: security finding,
-        # also documented in FRONTEND_PLAN.md Rule 11).
+        # leak server directory layout to any API caller (AUDIT: security finding).
         artifact_metadata = {
             name: {
                 "sha256": _sha256(path),

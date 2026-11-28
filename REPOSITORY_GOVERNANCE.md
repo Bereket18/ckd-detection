@@ -150,7 +150,7 @@ Prefer a regular merge commit (not squash) to preserve the individual commits on
 
 ## CI
 
-Two independent workflows run on GitHub Actions.
+One workflow runs on GitHub Actions.
 
 ### `tests` (backend)
 
@@ -160,12 +160,10 @@ Two independent workflows run on GitHub Actions.
 - Command: `pytest -v`
 - Data: `data/raw/uci_ckd.csv` is committed and available in CI
 
-### `frontend`
-
-- Triggered: pushes and PRs touching `ckd-frontend/**` or the workflow file itself
-- Node: pinned via `ckd-frontend/.nvmrc`
-- Gates in order: `tsc --noEmit`, `eslint --max-warnings=0`, `vitest run`, `vite build`
-- The `--max-warnings=0` rule is intentional: a warning nobody fails on accumulates silently
+The legacy frontend workflow (`frontend.yml`) was deleted with the frontend on 2026-11-28. There is
+no Node build or TypeScript gate in CI today. A replacement frontend must add its own workflow; it
+must not be folded into `tests.yml`, for the same reason the two were separate before: different
+runtimes, caches, and failure meanings.
 
 ### Re-triggering CI
 
@@ -173,8 +171,9 @@ Use the "Run workflow" button (workflow_dispatch) in the GitHub Actions UI. Neve
 
 ### What CI does not cover yet
 
-- E2E tests (Playwright) — appropriate once the frontend is deployed
-- Coverage reporting — the 475-test suite gives adequate signal without a coverage gate
+- E2E tests (Playwright) — appropriate once a replacement frontend is deployed
+- API contract tests — the 242-test backend suite has no TestClient coverage today
+- Coverage reporting — the 242-test suite gives adequate signal without a coverage gate
 - Dependabot — manual quarterly dependency review preferred at this project scale
 
 ---
@@ -185,12 +184,12 @@ Use the "Run workflow" button (workflow_dispatch) in the GitHub Actions UI. Neve
 
 This is not a "try to remember" rule. The gitignore enforces it:
 
-- `ckd-frontend/.env.development` and `ckd-frontend/.env.production` are gitignored
-- Use `ckd-frontend/.env.development.example` and `.env.production.example` as templates
+- Root `.env`, `.env.local`, and `.env.*.local` are ignored
+- No frontend currently ships, so there are no `VITE_*` variables to manage
+- A replacement frontend must not receive secrets: every browser-visible value is public by
+  construction, and the backend must stay the only holder of credentials
 
-Every `VITE_*` variable is inlined into the JavaScript bundle at build time and is readable by any browser. The architecture has no server tier. This means the frontend has zero capacity to hold secrets — by design, not by oversight.
-
-If a backend deployment ever requires credentials (database URLs, service keys), they go into environment variables on the hosting platform, never in `.env` files committed to the repository.
+If a backend deployment requires credentials (database URLs, service keys), they go into environment variables on the hosting platform, never in `.env` files committed to the repository.
 
 ---
 
@@ -203,9 +202,14 @@ If a backend deployment ever requires credentials (database URLs, service keys),
 | `README.md` | Project overview and quick start |
 | `AUDIT.md` | Engineering audit findings and fixes |
 | `MODEL_CARD.md` | Model performance, limitations, intended use |
-| `FRONTEND_PLAN.md` | Frontend requirements (supersedes `docs/archive/frontend-spec/`) |
-| `FRONTEND_ARCHITECTURE.md` | Frontend design, routes, data flow, ADRs |
-| `FRONTEND_TEST_PLAN.md` | Frontend test matrix and CI specification |
+| `PROJECT_AUDIT.md` | Current audit, scorecard, findings, risks |
+| `CURRENT_ARCHITECTURE.md` | Current-state architecture |
+| `PROPOSED_ARCHITECTURE.md` | Proposed replacement architecture |
+| `FEATURE_RECOMMENDATIONS.md` | Prioritised feature set |
+| `TECHNICAL_DEBT.md` | Debt register |
+| `DEVELOPMENT_ROADMAP.md` | Phased delivery plan |
+| `RESEARCH_AND_METHODOLOGY_REVIEW.md` | Methods and validity review |
+| `FRONTEND_REMOVAL_REPORT.md` | Removal scope, evidence, rollback |
 | `data/README.md` | Data sourcing, licensing, how to add a dataset |
 | `REPOSITORY_GOVERNANCE.md` | This file — development conventions |
 
@@ -229,9 +233,9 @@ If a backend deployment ever requires credentials (database URLs, service keys),
 
 ### Node / frontend
 
-- Node version is pinned in `ckd-frontend/.nvmrc`
-- `package-lock.json` is committed — `npm ci` enforces the exact tree
-- `npm install` should only be run intentionally. CI uses `npm ci`.
+No Node project is present. The legacy frontend and its lockfile were removed on 2026-11-28. A
+replacement frontend must reintroduce a committed lockfile, a pinned Node version, and `npm ci` in
+its own CI workflow.
 
 ---
 
@@ -242,8 +246,8 @@ If a backend deployment ever requires credentials (database URLs, service keys),
 - All implemented Python source (`src/`, `api/`, `scripts/`, `config.py`)
 - All tests (`tests/`)
 - The public UCI CKD dataset (`data/raw/uci_ckd.csv`) — committed intentionally, CC BY 4.0
-- All frontend source (`ckd-frontend/src/`)
 - All documentation listed in the Authoritative documents table
+- Historical frontend specifications under `docs/archive/frontend-v1/`
 - CI workflows (`.github/workflows/`)
 - Sprint tags `sprint-0` through `sprint-6` on their original commits
 

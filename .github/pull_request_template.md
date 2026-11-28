@@ -22,7 +22,7 @@ What could be affected? Anything intentionally deferred?
 
 **Checklist**
 
-- [ ] CI passes (backend `tests` + `frontend` if touching `ckd-frontend/`)
+- [ ] CI passes (backend `tests`; add the replacement frontend's own workflow if it exists)
 - [ ] No secrets committed (no API keys, tokens, or credentials in any file)
 - [ ] Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/)
 - [ ] Documentation updated if behaviour changed
