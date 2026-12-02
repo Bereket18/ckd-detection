@@ -98,7 +98,7 @@ src/
     clinical_prediction.py framework-independent inference service
 scripts/                  train_baseline, predict, train_imaging, train_fusion,
                           train_federated, prepare_data, make_model_card
-tests/                    272 pytest tests
+tests/                    278 pytest tests
 saved_models/             local model bundle + metrics (gitignored, present)
 data/raw/uci_ckd.csv      committed public dataset (400 rows)
 data/raw/kidney_ct*/      local Kaggle images (gitignored)
@@ -476,4 +476,4 @@ git ls-files
 git status --short
 ```
 
-**Last verified:** 2026-12-02, `272 passed, 3 warnings`.
+**Last verified:** 2026-12-02, `278 passed, 3 warnings`.

@@ -11,6 +11,7 @@ from src.services.evidence_policy import (
     STATUS_OK,
     EvidenceDecision,
     EvidencePolicy,
+    cap_risk_band,
 )
 
 __all__ = [
@@ -22,4 +23,5 @@ __all__ = [
     "STATUS_INSUFFICIENT",
     "STATUS_LOW_EVIDENCE",
     "STATUS_OK",
+    "cap_risk_band",
 ]

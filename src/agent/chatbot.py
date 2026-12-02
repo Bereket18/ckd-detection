@@ -31,6 +31,11 @@ from src.data.load_tabular import fetch_uci_ckd  # noqa: E402
 from src.data.preprocess import encoded_feature_frame, prepare_tabular  # noqa: E402
 from src.explain.shap_utils import explain_prediction, explanation_to_sentence  # noqa: E402
 from src.models.tabular_model import risk_band  # noqa: E402
+from src.services.evidence_policy import (  # noqa: E402
+    STATUS_LOW_EVIDENCE,
+    EvidencePolicy,
+    cap_risk_band,
+)
 
 console = Console()
 
@@ -307,6 +312,25 @@ def run_agent() -> None:
         return
 
     answers = collect_patient_data(preprocessor)
+
+    # The same policy the HTTP service uses, applied before any model call. The
+    # interactive path is where an empty questionnaire is easiest to produce, so
+    # it must not be the path that still returns a HIGH band from nothing.
+    feature_columns = list(preprocessor.feature_columns)
+    imputed = [field for field in feature_columns if answers.get(field) is None]
+    decision = EvidencePolicy().assess(imputed, feature_columns)
+    if not decision.allows_prediction:
+        missing = decision.required_missing or decision.missing_fields
+        console.print(Panel(
+            "[bold yellow]Not enough information for a risk result[/bold yellow]\n\n"
+            f"{decision.abstention_reason}\n\n"
+            f"[dim]Missing: {', '.join(missing)}[/dim]\n\n"
+            "[dim]No risk result was produced. Please provide the missing "
+            "measurements, or consult a healthcare professional.[/dim]",
+            title="No result", border_style="yellow",
+        ))
+        return
+
     feature_row = answers_to_feature_row(answers, preprocessor)
 
     with console.status("[cyan]Analyzing your responses...[/cyan]"):
@@ -317,7 +341,7 @@ def run_agent() -> None:
         # shown here. The probability is additional information about the same
         # decision, never a third outcome.
         probability = float(model.predict_proba(feature_row)[0][1])
-        band = risk_band(probability)
+        band = cap_risk_band(risk_band(probability), decision)
         background = load_background_data(preprocessor)
         impacts = explain_prediction(
             model, feature_row.values[0], list(preprocessor.feature_columns),
@@ -349,14 +373,27 @@ def run_agent() -> None:
         f"See MODEL_CARD.md for the measured Brier score and what it does and "
         f"does not establish.[/dim]"
     )
-    if band == "MODERATE":
+    if decision.status == STATUS_LOW_EVIDENCE:
+        confidence_block = (
+            f"[bold yellow]LOW EVIDENCE — qualified result only[/bold yellow]\n"
+            f"{confidence_block}\n"
+            f"[yellow]{decision.abstention_reason}[/yellow]"
+        )
+    elif band == "MODERATE":
+        # Only a genuine boundary-adjacent MODERATE gets this note. A MODERATE
+        # produced by the low-evidence cap is explained by the cap instead.
         confidence_block += (
             f"\n[yellow]This is close to the model's decision boundary, so a small "
             f"change in one answer could flip the result. It should not be relied "
             f"on without a laboratory test.[/yellow]"
         )
 
-    if risk_label == "ckd":
+    if decision.status == STATUS_LOW_EVIDENCE:
+        console.print(Panel(
+            f"{confidence_block}\n\n{explanation}\n\n[dim]{DISCLAIMER}[/dim]",
+            title="Qualified result — low evidence", border_style="yellow",
+        ))
+    elif risk_label == "ckd":
         console.print(Panel(
             f"[bold red]HIGHER RISK[/bold red]\n\n{confidence_block}\n\n"
             f"{explanation}\n\n[dim]{DISCLAIMER}[/dim]",

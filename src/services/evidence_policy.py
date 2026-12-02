@@ -122,16 +122,16 @@ class EvidencePolicy:
                 f"model schema: {sorted(unknown)}."
             )
         unknown_core = set(self.core_panel).difference(features)
-        if unknown_core:
-            raise ValueError(
-                "Evidence policy core panel names field(s) that are not part of "
-                f"the model schema: {sorted(unknown_core)}."
-            )
 
         total = len(features)
         missing_fields = tuple(field for field in features if field in imputed)
+        # If this model was trained on a reduced feature intersection that does
+        # not include the full core panel, it can never satisfy this policy.
+        # Fail closed at prediction time and name the unsupported core fields;
+        # do not turn a configuration mismatch into a startup crash or a score.
         required_missing = tuple(
-            field for field in self.core_panel if field in imputed
+            field for field in self.core_panel
+            if field in imputed or field in unknown_core
         )
         provided = total - len(missing_fields)
 
@@ -175,8 +175,8 @@ class EvidencePolicy:
                 required_missing=(),
                 abstention_reason=(
                     f"{len(missing_fields)} of {total} fields were imputed "
-                    f"({fraction:.0%}). The result is capped at MODERATE and "
-                    "must not be read as a HIGH-risk screen."
+                    f"({fraction:.0%}). A HIGH band is capped at MODERATE for "
+                    "this row; do not read it as a confident high-risk screen."
                 ),
             )
 
@@ -189,3 +189,15 @@ class EvidencePolicy:
             required_missing=(),
             abstention_reason=None,
         )
+
+
+def cap_risk_band(band: str, decision: EvidenceDecision) -> str:
+    """Apply the low-evidence cap to a band.
+
+    Single definition shared by the HTTP service, the batch CLI and the
+    interactive agent. A HIGH band from a mostly-imputed row is the failure the
+    policy exists to prevent; every caller must cap it the same way.
+    """
+    if decision.caps_high_band and band == "HIGH":
+        return "MODERATE"
+    return band

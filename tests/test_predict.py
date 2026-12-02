@@ -36,6 +36,11 @@ from src.data.datasets import DatasetSpec
 from src.data.load_tabular import fetch_uci_ckd
 from src.data.preprocess import encode_tabular, prepare_tabular
 from src.models.tabular_model import CANDIDATES, _to_binary_target
+from src.services.evidence_policy import (
+    STATUS_INSUFFICIENT,
+    STATUS_LOW_EVIDENCE,
+    STATUS_OK,
+)
 
 
 @pytest.fixture(scope="module")
@@ -54,7 +59,15 @@ def patients():
     """
     raw = fetch_uci_ckd()
     label = raw[config.TARGET_COLUMN].astype(str).str.strip()
-    return pd.concat([raw[label == "ckd"].head(4), raw[label == "notckd"].head(4)])
+    complete = raw.dropna(subset=config.FEATURE_COLUMNS)
+    return pd.concat([
+        complete[label.loc[complete.index] == "ckd"].head(4),
+        complete[label.loc[complete.index] == "notckd"].head(4),
+    ])
+    return pd.concat([
+        core_complete[label.loc[core_complete.index] == "ckd"].head(4),
+        core_complete[label.loc[core_complete.index] == "notckd"].head(4),
+    ])
 
 
 @pytest.fixture
@@ -86,6 +99,90 @@ def test_score_appends_one_row_of_output_per_input_row(bundle, patients):
     # a reviewer can see which patient each score belongs to.
     for column in patients.columns:
         assert column in scored.columns
+    assert set(scored["status"]) <= {STATUS_OK, STATUS_LOW_EVIDENCE, STATUS_INSUFFICIENT}
+
+
+def test_cli_empty_rows_abstain_before_model_call(bundle, patients):
+    model, preprocessor = bundle
+    frame = patients.head(1).copy()
+    frame.loc[:, config.FEATURE_COLUMNS] = float("nan")
+
+    class MustNotPredict:
+        def predict(self, features):
+            raise AssertionError("model must not be called for an insufficient row")
+
+        def predict_proba(self, features):
+            raise AssertionError("model must not be called for an insufficient row")
+
+    scored = predict.score(frame, MustNotPredict(), preprocessor)
+
+    assert scored["status"].iloc[0] == STATUS_INSUFFICIENT
+    assert pd.isna(scored["prediction"].iloc[0])
+    assert pd.isna(scored["p_ckd"].iloc[0])
+    assert pd.isna(scored["risk_band"].iloc[0])
+
+
+def test_cli_mixed_batch_only_calls_model_for_eligible_rows(bundle, patients):
+    model, preprocessor = bundle
+    frame = patients.head(3).copy().reset_index(drop=True)
+    frame.loc[0, config.FEATURE_COLUMNS] = float("nan")
+
+    class SpyModel:
+        def __init__(self, wrapped):
+            self.wrapped = wrapped
+            self.calls = {"predict": [], "predict_proba": []}
+
+        def predict(self, features):
+            self.calls["predict"].append(len(features))
+            return self.wrapped.predict(features)
+
+        def predict_proba(self, features):
+            self.calls["predict_proba"].append(len(features))
+            return self.wrapped.predict_proba(features)
+
+    spy = SpyModel(model)
+    scored = predict.score(frame, spy, preprocessor)
+
+    assert scored.loc[0, "status"] == STATUS_INSUFFICIENT
+    assert scored.loc[1:, "prediction"].notna().all()
+    assert spy.calls == {"predict": [2], "predict_proba": [2]}
+
+
+def test_cli_one_core_field_missing_abstains(bundle, patients):
+    model, preprocessor = bundle
+    frame = patients.head(1).copy()
+    frame["sc"] = None
+
+    scored = predict.score(frame, model, preprocessor)
+
+    assert scored["status"].iloc[0] == STATUS_INSUFFICIENT
+    assert pd.isna(scored["prediction"].iloc[0])
+    assert pd.isna(scored["risk_band"].iloc[0])
+
+
+    model, preprocessor = bundle
+    frame = patients.head(1).copy()
+    non_core = [field for field in config.FEATURE_COLUMNS if field not in
+                {"age", "bp", "sc", "hemo", "sg", "al"}]
+    for field in non_core[:12]:
+        frame[field] = float("nan")
+
+    scored = predict.score(frame, model, preprocessor)
+
+    assert scored["status"].iloc[0] == STATUS_LOW_EVIDENCE
+    assert scored["prediction"].iloc[0] in {"ckd", "notckd"}
+    assert scored["risk_band"].iloc[0] != "HIGH"
+
+
+def test_cli_complete_core_row_is_scored(bundle, patients):
+    model, preprocessor = bundle
+    row = patients.dropna(subset=["age", "bp", "sc", "hemo", "sg", "al"]).head(1)
+
+    assert len(row) == 1
+    scored = predict.score(row, model, preprocessor)
+    assert scored["status"].iloc[0] in {STATUS_OK, STATUS_LOW_EVIDENCE}
+    assert scored["prediction"].iloc[0] in {"ckd", "notckd"}
+    assert scored["risk_band"].iloc[0] in {"LOW", "MODERATE", "HIGH"}
 
 
 def test_the_verdict_is_the_same_0_5_boundary_the_metrics_describe(bundle, patients):
@@ -161,23 +258,26 @@ def test_n_imputed_counts_exactly_the_cells_that_had_no_usable_value(bundle, pat
     assert scored["n_imputed"].iloc[1] == (
         int(encoded.iloc[1].isna().sum()) + (len(blanked) - already_blank)
     )
-    # Still a real prediction: blanks are imputed, not fatal.
-    assert scored["prediction"].iloc[1] in {"ckd", "notckd"}
+    # The blanked core panel makes this row insufficient, so count stays visible
+    # but no model verdict or band is emitted.
+    assert scored["status"].iloc[1] == "insufficient_data"
+    assert pd.isna(scored["prediction"].iloc[1])
+    assert pd.isna(scored["risk_band"].iloc[1])
 
 
-def test_an_entirely_blank_row_is_scored_and_flagged_rather_than_dropped(bundle, patients):
-    """
-    Refusing would lose the row silently; scoring it without saying so would
-    present population medians as a patient's result. It is scored, and
-    n_imputed says the score is about the training population.
-    """
+def test_an_entirely_blank_row_is_not_scored(bundle, patients):
+    """No measurement means no model call, prediction, or band."""
     model, preprocessor = bundle
     frame = patients.copy().reset_index(drop=True)
-    frame.loc[0, config.FEATURE_COLUMNS] = None
+    for field in config.FEATURE_COLUMNS:
+        frame[field] = float("nan")
 
     scored = predict.score(frame, model, preprocessor)
     assert scored["n_imputed"].iloc[0] == len(preprocessor.feature_columns)
-    assert scored["prediction"].iloc[0] in {"ckd", "notckd"}
+    assert scored["status"].iloc[0] == "insufficient_data"
+    assert pd.isna(scored["prediction"].iloc[0])
+    assert pd.isna(scored["p_ckd"].iloc[0])
+    assert pd.isna(scored["risk_band"].iloc[0])
 
 
 def test_n_imputed_is_correct_even_with_duplicate_index_labels(bundle, patients):
@@ -378,11 +478,14 @@ def test_the_summary_warns_about_rows_scored_mostly_from_medians(bundle, patient
     """
     model, preprocessor = bundle
     frame = patients.copy().reset_index(drop=True)
-    frame.loc[0, config.FEATURE_COLUMNS[:20]] = None
+    non_core = [field for field in config.FEATURE_COLUMNS if field not in
+                {"age", "bp", "sc", "hemo", "sg", "al"}]
+    for field in non_core[:12]:
+        frame[field] = float("nan")
 
     scored = predict.score(frame, model, preprocessor)
     predict.print_summary(scored, len(preprocessor.feature_columns))
 
     output = capsys.readouterr().out
     assert "WARNING" in output
-    assert "over half their features imputed" in output
+    assert "at least half their features imputed" in output

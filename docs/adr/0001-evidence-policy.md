@@ -64,15 +64,14 @@ new and is the intended safety behaviour.
 
 ## Consequences
 
-- An empty form can no longer produce a band, in the API, batch path or
-  `score_frame`.
+- An empty form can no longer produce a band in the API, batch path, `score_frame`,
+  CSV CLI, or interactive agent.
 - The model is not called for abstained rows, including inside a mixed batch.
+- The CSV CLI evaluates only `ok` rows; abstained and low-evidence rows are
+  counted and excluded from evaluation metrics.
 - A `low_evidence` result is visibly capped and explains why; it cannot present
-  itself as a confident HIGH screen.
-- The CLI (`scripts/predict.py`) and the interactive agent still score directly
-  and are **not yet gated**. Wiring them through the service or applying the
-  policy locally is the immediate follow-up; until then this ADR covers the API
-  and service paths only. This gap is deliberate and tracked rather than hidden.
+  itself as a confident HIGH screen. The interactive agent labels such output a
+  qualified low-evidence result rather than `HIGHER RISK` / `LOWER RISK`.
 - The thresholds are provisional. A sensitivity analysis and clinician review
   are required before any pilot.
 

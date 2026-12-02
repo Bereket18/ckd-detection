@@ -57,7 +57,7 @@ flowchart LR
 
 ### Dependencies
 - Clinical reviewer available for the core-panel decision.
-- Current suite (272 tests) green.
+- Current suite (278 tests) green.
 
 ### Risks
 | Risk | Mitigation |
@@ -76,7 +76,7 @@ flowchart LR
 ### Testing
 - Unit: policy thresholds, boundary rows, imputation counting.
 - API: all endpoints, validation, abstention, batch.
-- Regression: existing 272 tests.
+- Regression: existing 278 tests.
 - Manual: CLI with all-unknown answers; verify refusal.
 
 ### Documentation

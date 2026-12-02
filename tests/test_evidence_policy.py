@@ -120,10 +120,14 @@ def test_unknown_imputed_field_is_rejected(policy):
         policy.assess(["not_a_feature"], FEATURES)
 
 
-def test_core_panel_outside_the_schema_is_rejected():
-    policy = EvidencePolicy(core_panel=("age", "not_a_feature"))
-    with pytest.raises(ValueError, match="core panel"):
-        policy.assess([], FEATURES)
+def test_model_schema_missing_a_core_field_fails_closed():
+    reduced_schema = tuple(field for field in FEATURES if field != "sc")
+    decision = EvidencePolicy().assess([], reduced_schema)
+
+    assert decision.status == STATUS_INSUFFICIENT
+    assert decision.allows_prediction is False
+    assert "sc" in decision.required_missing
+    assert "Required core field(s) missing" in decision.abstention_reason
 
 
 @pytest.mark.parametrize("fraction", [0.0, -0.1, 1.1])

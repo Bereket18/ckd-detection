@@ -13,7 +13,7 @@
 1. EthioCKD-Agent is a Python CKD risk-screening research project, not a deployed clinical product.
 2. Its only real evidence base is the public UCI CKD dataset: 400 rows, 24 features, 250 CKD / 150 not-CKD.
 3. The live tabular path is a random forest trained on a leak-free 320/80 stratified split.
-4. The FastAPI service uses `ClinicalPredictionService`; the Rich CLI and `scripts/predict.py` load the artifacts and predict directly, bypassing it.
+4. The FastAPI service uses `ClinicalPredictionService`; the Rich CLI and `scripts/predict.py` load the artifacts and predict directly, bypassing that service but now applying the same shared `EvidencePolicy` before inference.
 5. SHAP supplies per-prediction feature attributions; the sign logic is tested, faithfulness is not.
 6. "Federated learning" is a local Flower FedAvg simulation over three partitions on one machine.
 7. "Multimodal" is a ResNet-18 CT classifier plus synthetic tabular-image pairing; the CT labels are cyst/normal/stone/tumor, not CKD.
@@ -59,7 +59,7 @@ Partially read (only the stated part): `README.md` (claims, results, limitations
 
 The repository is a strong engineering portfolio and a weak clinical system. The gap between what the documentation claims and what the code does is unusually small; the gap between what the code does and what a clinician could safely use is large.
 
-The single most important defect is not a modeling weakness. It was that `POST /predict` with an empty body returned `prediction="ckd"`, `ckd_score=0.7364311275557428`, `risk_band="HIGH"`, and `imputation_count=24`: a confident false result produced from no patient evidence. It was reproduced in this inspection and is documented in the project's own debt register. **As of 2026-12-02 the API and service paths abstain** — see `docs/adr/0001-evidence-policy.md` — but the CLI (`scripts/predict.py`) and the interactive agent still bypass the policy and remain open.
+The single most important defect was not a modeling weakness. It was that `POST /predict` with an empty body returned `prediction="ckd"`, `ckd_score=0.7364311275557428`, `risk_band="HIGH"`, and `imputation_count=24`: a confident false result produced from no patient evidence. It was reproduced during this inspection. **As of 2026-12-02 the API, CSV CLI, and interactive agent all apply `EvidencePolicy` before inference** — empty/core-incomplete rows abstain; low-evidence rows are capped. See `docs/adr/0001-evidence-policy.md`. The policy remains provisional pending clinician review.
 
 The project's honesty is its best feature. Its honesty is also what makes the remaining gaps easy to see: the README correctly labels the federated and multimodal results as simulations/provisional, and the model card correctly says the score is not a calibrated probability. The problem was that the live API returned a band that a reader would interpret as risk; the API now refuses when the evidence is too thin.
 
@@ -281,7 +281,7 @@ Severity: **Critical** = patient harm or unsafe deployment; **High** = blocks cr
 
 | ID | Severity | Finding | Evidence | Status |
 |---|---|---|---|---|
-| C1 | Critical | All-null input returns `ckd`, `ckd_score=0.736`, `risk_band=HIGH`, `imputation_count=24`. | `src/services/clinical_prediction.py:196-208`; live call output; no evidence gate before `_prepare` | **FIXED (API/service) 2026-12-02** — `EvidencePolicy` now abstains; CLI/agent still open |
+| C1 | Critical | All-null input returned `ckd`, `ckd_score=0.736`, `risk_band=HIGH`, `imputation_count=24`. | Historical live call; `src/services/clinical_prediction.py`; current paths covered by `tests/test_api_contract.py`, `tests/test_predict.py`, and `tests/test_chatbot.py` | **FIXED (API, service, CLI, agent) 2026-12-02** — empty/core-incomplete inputs abstain; low evidence caps HIGH |
 | C2 | Critical | API has no authentication or authorization; `/predict` and `/predict/batch` are open to any caller. | `api/main.py:7-23`; no auth dependency in `api/dependencies.py`; no middleware | **OPEN** |
 | C3 | Critical | The stated Ethiopian clinical use is unsupported by any Ethiopian data; only UCI is present. | `data/README.md`; `src/data/datasets.py` Ethiopian spec empty; no external validation artifact | **OPEN** |
 | H1 | High | `ckd_score` is a tree-vote fraction presented beside a HIGH/MODERATE/LOW band; users will read it as probability. | `src/models/tabular_model.py:135-158`; `api/schemas.py:45-46`; `DISCLAIMER` exists but does not rename the field | **OPEN** |
@@ -294,7 +294,7 @@ Severity: **Critical** = patient harm or unsafe deployment; **High** = blocks cr
 | H8 | High | SHAP faithfulness is not tested; only sign and explainer/model compatibility are tested. | `tests/test_shap_utils.py`; no deletion/insertion or perturbation test | **OPEN** |
 | H9 | High | No fairness or subgroup analysis; UCI has age and comorbidity fields but no reported subgroup metrics. | No fairness module or report; metrics are aggregate only | **OPEN** |
 | H10 | High | Batch endpoint has no row limit or body-size limit; a large CSV is parsed in memory. | `api/routes/assessment.py:33-59`; no limit check | **OPEN** |
-| H11 | High | CLI and `scripts/predict.py` bypass `ClinicalPredictionService` and duplicate the load/predict path; a safety gate added only to the service will not protect them. | `src/agent/chatbot.py:45-47, 225-295, 300-304`; `scripts/predict.py:109`; `api/dependencies.py:13-14` | **OPEN, VERIFIED** |
+| H11 | High | CLI and `scripts/predict.py` bypass `ClinicalPredictionService` and duplicate the load/predict path; a safety gate added only to the service will not protect them. | `src/agent/chatbot.py`; `scripts/predict.py` | **FIXED 2026-12-02** — both call the shared `EvidencePolicy` and `cap_risk_band`; regression tests cover the gate |
 | M1 | Medium | No Dockerfile, reverse proxy, TLS, readiness/liveness split, or deployment runbook. | Repository has no container files | **OPEN** |
 | M2 | Medium | CORS is hardcoded to localhost Vite origins. | `api/main.py:13-16` | **OPEN** |
 | M3 | Medium | No rate limiting, request timeout, or body-size limit on `/predict`. | `api/main.py`; `api/routes/assessment.py` | **OPEN** |
