@@ -26,6 +26,26 @@ jobs:
           GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
         run: |
           set -euo pipefail
-          git clone --mirror "https://github.com/${GITHUB_REPOSITORY}.git" mirror.git
-          cd mirror.git
-          git push --mirror "https://oauth2:${GITLAB_TOKEN}@gitlab.com/bereketadamsseged/ckd-detection.git"
+          target="https://oauth2:${GITLAB_TOKEN}@gitlab.com/bereketadamsseged/ckd-detection.git"
+
+          # Two pushes in quick succession can race: GitHub may serve a mirror
+          # clone with a stale branch ref while the previous run has already
+          # advanced that ref on GitLab. The push then fails with "cannot lock
+          # ref ... incorrect old value provided". Re-cloning on each attempt
+          # picks up the current GitHub ref, so the retry converges instead of
+          # replaying the same stale value.
+          for attempt in 1 2 3; do
+            rm -rf mirror.git
+            git clone --mirror "https://github.com/${GITHUB_REPOSITORY}.git" mirror.git
+            cd mirror.git
+            if git push --mirror --force "$target"; then
+              echo "Mirrored to GitLab on attempt ${attempt}."
+              exit 0
+            fi
+            cd ..
+            echo "Mirror attempt ${attempt} failed; re-cloning and retrying."
+            sleep $((attempt * 5))
+          done
+
+          echo "Mirror failed after 3 attempts." >&2
+          exit 1
