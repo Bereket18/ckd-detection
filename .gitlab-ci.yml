@@ -1,0 +1,18 @@
+stages:
+  - test
+
+# Same interpreter and dependency path as .github/workflows/tests.yml.
+# The point is to validate the documented install path on both platforms,
+# not to run a second, cheaper suite.
+test:
+  stage: test
+  image: python:3.11
+  before_script:
+    - python -m pip install --upgrade pip
+    - pip install -r requirements.txt
+    - pip install -r requirements-advanced.txt --extra-index-url https://download.pytorch.org/whl/cpu
+  script:
+    - pytest -v
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH

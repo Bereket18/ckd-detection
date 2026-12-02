@@ -1,0 +1,31 @@
+name: mirror-gitlab
+
+# GitHub is the source of truth. This workflow mirrors every branch and tag
+# to GitLab so both platforms stay in sync without manual pushes.
+#
+# Required repository secret: GITLAB_TOKEN
+# The token is a GitLab project access token with api + write_repository.
+# It is scoped to the ckd-detection project and expires 2027-03-02.
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["**"]
+  workflow_dispatch:
+
+concurrency:
+  group: mirror-gitlab
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mirror all refs to GitLab
+        env:
+          GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git clone --mirror "https://github.com/${GITHUB_REPOSITORY}.git" mirror.git
+          cd mirror.git
+          git push --mirror "https://oauth2:${GITLAB_TOKEN}@gitlab.com/bereketadamsseged/ckd-detection.git"
