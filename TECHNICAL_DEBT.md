@@ -27,9 +27,9 @@
 - **Evidence (VERIFIED, historical):** `POST /predict` with 24 nulls → `prediction="ckd"`, `ckd_score=0.7364`, `risk_band="HIGH"`, `imputation_count=24`. `age=40` alone → HIGH, 23 imputed.
 - **Cause:** `TabularPreprocessor` imputes every missing numeric with the training median and every binary with the mode; the service then scored unconditionally. `imputation_count` was reported but not enforced.
 - **Impact:** False reassurance or false alarm from non-answers; unusable as a screening tool; unsafe in any patient-facing context.
-- **Status (2026-12-02): API and service paths FIXED; CLI/agent still open.** `src/services/evidence_policy.py` now runs before inference. Empty or core-incomplete rows return `insufficient_data` with no prediction and no band; rows at or above 50% imputed return `low_evidence` and cannot present a `HIGH` band. Contract tests cover 0/24, 1/24, half-missing, complete, and batch JSON/CSV. The policy is provisional pending clinical review — see `docs/adr/0001-evidence-policy.md`.
-- **Remaining:** `scripts/predict.py` and `src/agent/chatbot.py` still score directly and bypass the policy. They must be wired through the service (or apply the policy locally) before the CLI is called safe.
-- **Effort:** S–M (API done; CLI remains).
+- **Status (2026-12-02): API, service, CLI and interactive agent FIXED.** `src/services/evidence_policy.py` runs before inference in the API, `scripts/predict.py`, and `src/agent/chatbot.py`. Empty or core-incomplete rows return `insufficient_data` with no prediction and no band; rows at or above 50% imputed return `low_evidence` and cannot present a `HIGH` band. CLI and agent regression tests now cover these paths. The policy is provisional pending clinical review — see `docs/adr/0001-evidence-policy.md`.
+- **Remaining:** Clinical review and sensitivity analysis are still required before any pilot; evaluation in the CSV CLI now excludes both abstained and low-evidence rows and reports the exclusions.
+- **Effort:** S–M (implementation done; clinical review outstanding).
 - **Blocking:** every deployment, every patient-facing UI, every clinical claim.
 - **Owner:** Backend + clinical review.
 
@@ -256,4 +256,4 @@ Some debt is better deleted than fixed:
 
 ## 8. Evidence and maintenance
 
-This register is based on the audit dated 2026-11-28 and updated 2026-12-02. Re-verify any item before relying on it. The current test baseline is **272 passed, 3 warnings**. The API contract suite exists (`tests/test_api_contract.py`) and covers the abstention paths. Update this file when an item is fixed, and link the commit or PR that fixed it.
+This register is based on the audit dated 2026-11-28 and updated 2026-12-02. Re-verify any item before relying on it. The current test baseline is **278 passed, 3 warnings**. The API contract suite exists (`tests/test_api_contract.py`) and covers the abstention paths. Update this file when an item is fixed, and link the commit or PR that fixed it.

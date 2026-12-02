@@ -22,6 +22,7 @@ from src.models import tabular_model
 from src.services.evidence_policy import (
     EvidenceDecision,
     EvidencePolicy,
+    cap_risk_band,
 )
 
 
@@ -225,12 +226,7 @@ class ClinicalPredictionService:
         drivers: list[dict],
     ) -> dict:
         label = "ckd" if prediction == 1 else "notckd"
-        band = tabular_model.risk_band(probability)
-        # A HIGH band from a mostly-imputed row is the failure the policy
-        # exists to prevent. The score is still shown, but it cannot present
-        # itself as a confident high-risk screen.
-        if decision.caps_high_band and band == "HIGH":
-            band = "MODERATE"
+        band = cap_risk_band(tabular_model.risk_band(probability), decision)
         impacts = [(item["feature"], item["value"]) for item in drivers]
         return {
             "status": decision.status,

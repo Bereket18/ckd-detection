@@ -139,7 +139,7 @@ python scripts/predict.py --input patients.csv --explain    # add top-3 SHAP per
 python scripts/predict.py --input clinic.csv --dataset clinic
 ```
 
-Appends `prediction`, `p_ckd`, `risk_band`, and `n_imputed` to every row. Warns explicitly about rows where over half the features were imputed.
+Adds `status`, `prediction`, `p_ckd`, `risk_band`, and `n_imputed` to every row. The shared evidence policy abstains on empty/core-incomplete rows and caps HIGH at MODERATE for rows with at least half their features imputed; the summary reports both outcomes explicitly.
 
 ### FastAPI inference backend
 
@@ -233,7 +233,7 @@ python -m src.agent.chatbot         # run a consultation
 # Heavier dependencies (imaging, federated learning, SHAP)
 make setup-advanced
 
-# Test suite (272 tests)
+# Test suite (278 tests)
 make test
 ```
 
@@ -253,12 +253,14 @@ export is mapped by the spec that already describes that source rather than by
 renaming headers by hand. `python scripts/train_baseline.py --list-datasets`
 prints what is registered (`uci` and the `ethiopian` placeholder).
 
-It appends `prediction`, `p_ckd`, `risk_band`, and **`n_imputed`** to every input
-row. That last column is not bookkeeping: a nearly empty row otherwise gets a
-confident-looking score with nothing to signal how little of it came from the
-patient, and the summary warns outright about rows with over half their features
-imputed. An entirely **absent** column is refused rather than imputed, for the
-same reason `--features all` is refused across mismatched schemas.
+It appends `status`, `prediction`, `p_ckd`, `risk_band`, and **`n_imputed`** to
+every input row. `n_imputed` is not bookkeeping: a nearly empty row otherwise
+gets a confident-looking score with nothing to signal how little of it came from
+the patient. Rows with at least half their features imputed are marked
+`low_evidence` and their HIGH band is capped at MODERATE. Rows missing a core
+field receive no prediction and no band. An entirely **absent** column is
+refused rather than imputed, for the same reason `--features all` is refused
+across mismatched schemas.
 
 ### FastAPI backend
 
@@ -315,7 +317,7 @@ scripts/
   make_model_card.py         # regenerates MODEL_CARD.md from the metrics file (--check in CI)
   ...                        # one entry point per remaining training/data task
 notebooks/                   # executed EDA (missingness, class balance, distributions)
-tests/                       # pytest — 272 tests across every module
+tests/                       # pytest — 278 tests across every module
 MODEL_CARD.md                # generated: intended use, measured performance, limitations
 saved_models/                # trained models + measured metrics (regenerable, not committed)
 data/
@@ -330,7 +332,7 @@ AUDIT.md                     # engineering audit + full record of every fix appl
 
 - **80 test rows.** Every confidence interval is 4–20 points wide. Differences of one or two patients between components are not distinguishable at this sample size.
 - **`p_ckd` is not a calibrated probability.** It is the fraction of random-forest trees voting for CKD. 0.80 does not mean 80% of such patients have CKD. The agent states this every time it displays the score.
-- **Missing data is dangerous — and now gated in the API.** The preprocessor imputes every missing field from the training population, so a score built from mostly imputed inputs is not evidence. `EvidencePolicy` now runs before inference in the service layer: an empty or core-incomplete row returns `status="insufficient_data"` with no prediction and no band, and a half-imputed row cannot present a `HIGH` band. The policy is **provisional pending clinical review**; see [docs/adr/0001-evidence-policy.md](docs/adr/0001-evidence-policy.md). The CLI (`scripts/predict.py`) and the interactive agent still score directly and are the next path to gate.
+- **Missing data is dangerous — and now gated on every inference path.** The preprocessor imputes missing fields from the training population, so a score built from mostly imputed inputs is not evidence. `EvidencePolicy` runs before inference in the API, `scripts/predict.py`, and the interactive agent: an empty or core-incomplete row returns `insufficient_data` with no prediction and no band, and a half-imputed row cannot present a `HIGH` band. The policy is **provisional pending clinical review**; see [docs/adr/0001-evidence-policy.md](docs/adr/0001-evidence-policy.md).
 - **Fusion underperforms the tabular baseline** because the tabular-imaging pairing is synthetic. This is documented, not hidden.
 - **The multi-dataset ingestion path is tested but not yet exercised on real foreign data.** The registered `ethiopian` spec is a placeholder whose column mapping has never been checked against the actual file — because the file has not arrived.
 - **Federated learning is a local simulation.** Three clients on one machine. No real network, no real institution separation.
@@ -390,7 +392,7 @@ git push -u origin feat/my-feature
 ### Platforms
 
 - **GitHub:** <https://github.com/Bereket18/ckd-detection> — source of truth.
-- **GitLab:** <https://gitlab.com/bereketadamsseged/ckd-detection> — private mirror with the same branches and tags.
+- **GitLab:** <https://gitlab.com/bereketadamsseged/ckd-detection> — public mirror with the same branches and tags.
 
 Every push to GitHub is mirrored to GitLab by `.github/workflows/mirror-gitlab.yml`; GitLab CI runs the same suite through `.gitlab-ci.yml`. Do not push directly to GitLab — the next mirror run will overwrite it.
 

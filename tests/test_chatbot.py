@@ -14,6 +14,7 @@ from src.agent.chatbot import (
     validate_numeric, validate_binary, answers_to_feature_row, load_background_data,
     BINARY_ACCEPTED, SKIP_ANSWERS,
 )
+from src.services.evidence_policy import STATUS_INSUFFICIENT, STATUS_LOW_EVIDENCE, STATUS_OK
 
 
 @pytest.fixture(scope="module")
@@ -32,6 +33,84 @@ def healthy_answers():
                     "bgr": 100.0, "bu": 30.0, "sc": 1.0, "sod": 140.0, "pot": 4.0,
                     "hemo": 14.0, "pcv": 42.0, "wc": 7000.0, "rc": 5.0})
     return answers
+
+
+def test_run_agent_abstains_before_model_call_for_insufficient_answers(
+    preprocessor, monkeypatch, capsys
+):
+    from src.agent import chatbot
+
+    class MustNotPredict:
+        def predict(self, features):
+            raise AssertionError("model.predict called despite insufficient evidence")
+
+        def predict_proba(self, features):
+            raise AssertionError("model.predict_proba called despite insufficient evidence")
+
+    monkeypatch.setattr(chatbot, "load_trained_model", lambda: MustNotPredict())
+    monkeypatch.setattr(chatbot, "load_preprocessor", lambda: preprocessor)
+    monkeypatch.setattr(chatbot, "collect_patient_data", lambda _: {"age": 50.0})
+
+    chatbot.run_agent()
+
+    output = capsys.readouterr().out
+    assert "Not enough information" in output
+    assert "No risk result was produced" in output
+    assert "Required core field" in output
+    assert "HIGHER RISK" not in output
+    assert "LOWER RISK" not in output
+
+
+def test_run_agent_low_evidence_caps_high_and_labels_qualified_result(
+    preprocessor, monkeypatch, capsys
+):
+    from src.agent import chatbot
+
+    class ConfidentCKD:
+        def predict(self, features):
+            return [1]
+
+        def predict_proba(self, features):
+            return [[0.1, 0.9]]
+
+    answers = healthy_answers()
+    non_core = [field for field in preprocessor.feature_columns if field not in
+                {"age", "bp", "sc", "hemo", "sg", "al"}]
+    for field in non_core[:12]:
+        answers[field] = None
+
+    monkeypatch.setattr(chatbot, "load_trained_model", lambda: ConfidentCKD())
+    monkeypatch.setattr(chatbot, "load_preprocessor", lambda: preprocessor)
+    monkeypatch.setattr(chatbot, "collect_patient_data", lambda _: answers)
+    monkeypatch.setattr(
+        chatbot,
+        "answers_to_feature_row",
+        lambda answers, fitted: pd.DataFrame(
+            [[0.0] * len(fitted.feature_columns)],
+            columns=fitted.feature_columns,
+        ),
+    )
+    monkeypatch.setattr(
+        chatbot,
+        "load_background_data",
+        lambda fitted: pd.DataFrame(
+            [[0.0] * len(fitted.feature_columns)],
+            columns=fitted.feature_columns,
+        ),
+    )
+    monkeypatch.setattr(
+        chatbot,
+        "explain_prediction",
+        lambda *args, **kwargs: [("sc", 0.2)],
+    )
+
+    chatbot.run_agent()
+
+    output = capsys.readouterr().out
+    assert "LOW EVIDENCE" in output
+    assert "capped at MODERATE" in output
+    assert "MODERATE band" in output
+    assert "HIGHER RISK" not in output
 
 
 def test_validate_numeric_accepts_valid_number():
