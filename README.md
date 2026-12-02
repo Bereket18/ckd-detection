@@ -383,6 +383,13 @@ git push -u origin feat/my-feature
 # open PR → CI passes → merge → delete branch
 ```
 
+### Platforms
+
+- **GitHub:** <https://github.com/Bereket18/ckd-detection> — source of truth.
+- **GitLab:** <https://gitlab.com/bereketadamsseged/ckd-detection> — private mirror with the same branches and tags.
+
+Every push to GitHub is mirrored to GitLab by `.github/workflows/mirror-gitlab.yml`; GitLab CI runs the same suite through `.gitlab-ci.yml`. Do not push directly to GitLab — the next mirror run will overwrite it.
+
 See [REPOSITORY_GOVERNANCE.md](REPOSITORY_GOVERNANCE.md) for the full conventions: branch naming, Conventional Commits, PR checklist, CI architecture, secrets policy, and research integrity rules.
 
 ---

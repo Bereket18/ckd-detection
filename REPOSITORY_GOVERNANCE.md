@@ -150,15 +150,26 @@ Prefer a regular merge commit (not squash) to preserve the individual commits on
 
 ## CI
 
-One workflow runs on GitHub Actions.
+CI runs on two platforms from the same source:
+
+- **GitHub Actions:** `.github/workflows/tests.yml`
+- **GitLab CI:** `.gitlab-ci.yml`
 
 ### `tests` (backend)
 
-- Triggered: every push to any branch; every PR; manual dispatch
+- Triggered: every push to any branch; every PR/MR; manual dispatch
 - Python: 3.11 (pinned — matches the environment the metrics were measured in)
 - Installs: `requirements.txt` + `requirements-advanced.txt` with PyTorch CPU wheels
 - Command: `pytest -v`
 - Data: `data/raw/uci_ckd.csv` is committed and available in CI
+
+### GitLab mirror
+
+GitHub is the source of truth. `.github/workflows/mirror-gitlab.yml` mirrors every branch and tag to
+<https://gitlab.com/bereketadamsseged/ckd-detection> using the `GITLAB_TOKEN` repository secret. The
+token is a project access token with `api` + `write_repository`, scoped to the `ckd-detection`
+project, and expires 2027-03-02; rotate it before then. Do not push directly to GitLab — the next
+mirror run will overwrite it.
 
 The legacy frontend workflow (`frontend.yml`) was deleted with the frontend on 2026-11-28. There is
 no Node build or TypeScript gate in CI today. A replacement frontend must add its own workflow; it
@@ -185,6 +196,7 @@ Use the "Run workflow" button (workflow_dispatch) in the GitHub Actions UI. Neve
 This is not a "try to remember" rule. The gitignore enforces it:
 
 - Root `.env`, `.env.local`, and `.env.*.local` are ignored
+- The GitLab mirror token is stored in GitHub Actions secrets as `GITLAB_TOKEN`; it is never committed and must be rotated before 2027-03-02
 - No frontend currently ships, so there are no `VITE_*` variables to manage
 - A replacement frontend must not receive secrets: every browser-visible value is public by
   construction, and the backend must stay the only holder of credentials
