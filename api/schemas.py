@@ -40,10 +40,27 @@ class ShapDriver(BaseModel):
     direction: Literal["raises_risk", "lowers_risk", "neutral"]
 
 
+class EvidenceSummary(BaseModel):
+    """What the policy saw, in the same terms the model schema uses."""
+
+    provided: int = Field(ge=0)
+    imputed: int = Field(ge=0)
+    total: int = Field(gt=0)
+    imputed_fraction: float = Field(ge=0.0, le=1.0)
+    missing_fields: list[str]
+    required_missing: list[str]
+
+
 class PredictionResponse(BaseModel):
-    prediction: Literal["ckd", "notckd"]
-    ckd_score: float
-    risk_band: Literal["LOW", "MODERATE", "HIGH"]
+    # `status` and `evidence` are additive. `prediction`, `ckd_score` and
+    # `risk_band` become null when the evidence policy abstains; a null is the
+    # honest answer, not a missing implementation.
+    status: Literal["ok", "low_evidence", "insufficient_data"]
+    prediction: Literal["ckd", "notckd"] | None
+    ckd_score: float | None = Field(default=None, ge=0.0, le=1.0)
+    risk_band: Literal["LOW", "MODERATE", "HIGH"] | None
+    evidence: EvidenceSummary
+    abstention_reason: str | None
     imputed_fields: list[str]
     imputation_count: int
     shap_drivers: list[ShapDriver]
@@ -53,9 +70,12 @@ class PredictionResponse(BaseModel):
 
 
 class BatchPredictionItem(BaseModel):
-    prediction: Literal["ckd", "notckd"]
-    ckd_score: float
-    risk_band: Literal["LOW", "MODERATE", "HIGH"]
+    status: Literal["ok", "low_evidence", "insufficient_data"]
+    prediction: Literal["ckd", "notckd"] | None
+    ckd_score: float | None = Field(default=None, ge=0.0, le=1.0)
+    risk_band: Literal["LOW", "MODERATE", "HIGH"] | None
+    evidence: EvidenceSummary
+    abstention_reason: str | None
     imputed_fields: list[str]
     imputation_count: int
     shap_drivers: list[ShapDriver]

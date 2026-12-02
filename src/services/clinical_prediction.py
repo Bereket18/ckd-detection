@@ -19,6 +19,10 @@ from src.explain.shap_utils import (
     get_explainer,
 )
 from src.models import tabular_model
+from src.services.evidence_policy import (
+    EvidenceDecision,
+    EvidencePolicy,
+)
 
 
 DISCLAIMER = (
@@ -54,12 +58,14 @@ class ClinicalPredictionService:
         background: pd.DataFrame,
         metrics: dict | None = None,
         artifact_metadata: dict | None = None,
+        evidence_policy: EvidencePolicy | None = None,
     ):
         self.model = model
         self.preprocessor = preprocessor
         self.background = background
         self.metrics = metrics or {}
         self.artifact_metadata = artifact_metadata or {}
+        self.evidence_policy = evidence_policy or EvidencePolicy()
         self.feature_columns = list(preprocessor.feature_columns)
         self._verify_schema()
         self.explainer = get_explainer(self.model, self.background)
@@ -193,53 +199,119 @@ class ClinicalPredictionService:
             for feature, value in impacts
         ]
 
-    def predict_one(self, patient: Mapping[str, Any], explain: bool = True, top_n: int = 3) -> dict:
-        _, features, imputed = self._prepare(patient)
-        prediction = int(self.model.predict(features)[0])
-        probability = float(self.model.predict_proba(features)[0, 1])
+    def _abstention(self, decision: EvidenceDecision, imputed: list[str]) -> dict:
+        """A refusal that still tells the caller exactly what is missing."""
+        return {
+            "status": decision.status,
+            "prediction": None,
+            "ckd_score": None,
+            "risk_band": None,
+            "evidence": decision.as_dict(),
+            "abstention_reason": decision.abstention_reason,
+            "imputed_fields": list(imputed),
+            "imputation_count": len(imputed),
+            "shap_drivers": [],
+            "explanation": None,
+            "model": self.model_metadata(),
+            "disclaimer": DISCLAIMER,
+        }
+
+    def _scored(
+        self,
+        decision: EvidenceDecision,
+        imputed: list[str],
+        prediction: int,
+        probability: float,
+        drivers: list[dict],
+    ) -> dict:
         label = "ckd" if prediction == 1 else "notckd"
-        drivers = self._drivers(features.iloc[0].to_numpy(), top_n) if explain else []
+        band = tabular_model.risk_band(probability)
+        # A HIGH band from a mostly-imputed row is the failure the policy
+        # exists to prevent. The score is still shown, but it cannot present
+        # itself as a confident high-risk screen.
+        if decision.caps_high_band and band == "HIGH":
+            band = "MODERATE"
         impacts = [(item["feature"], item["value"]) for item in drivers]
         return {
+            "status": decision.status,
             "prediction": label,
             "ckd_score": probability,
-            "risk_band": tabular_model.risk_band(probability),
-            "imputed_fields": imputed[0],
-            "imputation_count": len(imputed[0]),
+            "risk_band": band,
+            "evidence": decision.as_dict(),
+            "abstention_reason": decision.abstention_reason,
+            "imputed_fields": list(imputed),
+            "imputation_count": len(imputed),
             "shap_drivers": drivers,
             "explanation": explanation_to_sentence(impacts, label) if impacts else None,
             "model": self.model_metadata(),
             "disclaimer": DISCLAIMER,
         }
 
+    def predict_one(self, patient: Mapping[str, Any], explain: bool = True, top_n: int = 3) -> dict:
+        _, features, imputed = self._prepare(patient)
+        decision = self.evidence_policy.assess(imputed[0], self.feature_columns)
+        if not decision.allows_prediction:
+            return self._abstention(decision, imputed[0])
+
+        prediction = int(self.model.predict(features)[0])
+        probability = float(self.model.predict_proba(features)[0, 1])
+        drivers = self._drivers(features.iloc[0].to_numpy(), top_n) if explain else []
+        return self._scored(decision, imputed[0], prediction, probability, drivers)
+
     def predict_batch(self, rows, explain: bool = False, top_n: int = 3) -> list[dict]:
         _, features, imputed = self._prepare(rows)
-        predictions = self.model.predict(features)
-        probabilities = self.model.predict_proba(features)[:, 1]
-        results = []
-        for index, (prediction, probability) in enumerate(zip(predictions, probabilities)):
-            label = "ckd" if int(prediction) == 1 else "notckd"
-            drivers = self._drivers(features.iloc[index].to_numpy(), top_n) if explain else []
-            results.append({
-                "prediction": label,
-                "ckd_score": float(probability),
-                "risk_band": tabular_model.risk_band(float(probability)),
-                "imputed_fields": imputed[index],
-                "imputation_count": len(imputed[index]),
-                "shap_drivers": drivers,
-            })
+        decisions = [
+            self.evidence_policy.assess(fields, self.feature_columns)
+            for fields in imputed
+        ]
+
+        results: list[dict | None] = [None] * len(decisions)
+        eligible = [
+            index
+            for index, decision in enumerate(decisions)
+            if decision.allows_prediction
+        ]
+        if eligible:
+            eligible_features = features.iloc[eligible]
+            predictions = self.model.predict(eligible_features)
+            probabilities = self.model.predict_proba(eligible_features)[:, 1]
+            for offset, index in enumerate(eligible):
+                drivers = (
+                    self._drivers(eligible_features.iloc[offset].to_numpy(), top_n)
+                    if explain
+                    else []
+                )
+                results[index] = self._scored(
+                    decisions[index],
+                    imputed[index],
+                    int(predictions[offset]),
+                    float(probabilities[offset]),
+                    drivers,
+                )
+
+        # Abstentions are filled in afterwards so the model is never called for
+        # a row that failed the policy -- including inside a mixed batch.
+        for index, decision in enumerate(decisions):
+            if results[index] is None:
+                results[index] = self._abstention(decision, imputed[index])
         return results
 
     def score_frame(self, frame: pd.DataFrame, explain: bool = False, top_n: int = 3) -> pd.DataFrame:
         results = self.predict_batch(frame, explain=explain, top_n=top_n)
         out = frame.copy()
+        out["status"] = [row["status"] for row in results]
         out["prediction"] = [row["prediction"] for row in results]
-        out["p_ckd"] = [round(row["ckd_score"], 4) for row in results]
+        out["p_ckd"] = [
+            None if row["ckd_score"] is None else round(row["ckd_score"], 4)
+            for row in results
+        ]
         out["risk_band"] = [row["risk_band"] for row in results]
         out["n_imputed"] = [row["imputation_count"] for row in results]
         if explain:
             out["top_drivers"] = [
-                "; ".join(
+                None
+                if not row["shap_drivers"]
+                else "; ".join(
                     f"{driver['feature']}({driver['value']:+.3f})"
                     for driver in row["shap_drivers"]
                 )

@@ -41,7 +41,17 @@ async def predict_batch(
         if content_type in {"text/csv", "application/csv"}:
             text = (await request.body()).decode("utf-8-sig")
             frame = pd.read_csv(StringIO(text))
-            rows = frame.where(pd.notna(frame), None).to_dict(orient="records")
+            # pandas keeps NaN in float columns even after DataFrame.where(...,
+            # None), so a blank cell in a CSV reached Pydantic as NaN instead of
+            # None. Literal fields then failed validation, and the error payload
+            # itself carried a non-JSON NaN. Normalise per cell instead.
+            rows = [
+                {
+                    key: None if pd.isna(value) else value
+                    for key, value in record.items()
+                }
+                for record in frame.to_dict(orient="records")
+            ]
             validated = batch_adapter.validate_python(rows)
         elif content_type == "application/json":
             payload = await request.json()
