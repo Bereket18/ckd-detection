@@ -5,9 +5,21 @@ from src.services.clinical_prediction import (
     ClinicalPredictionService,
     SchemaCompatibilityError,
 )
+from src.services.evidence_policy import (
+    STATUS_INSUFFICIENT,
+    STATUS_LOW_EVIDENCE,
+    STATUS_OK,
+    EvidenceDecision,
+    EvidencePolicy,
+)
 
 __all__ = [
     "ArtifactLoadError",
     "ClinicalPredictionService",
+    "EvidenceDecision",
+    "EvidencePolicy",
     "SchemaCompatibilityError",
+    "STATUS_INSUFFICIENT",
+    "STATUS_LOW_EVIDENCE",
+    "STATUS_OK",
 ]

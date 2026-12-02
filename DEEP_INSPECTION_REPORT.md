@@ -59,9 +59,9 @@ Partially read (only the stated part): `README.md` (claims, results, limitations
 
 The repository is a strong engineering portfolio and a weak clinical system. The gap between what the documentation claims and what the code does is unusually small; the gap between what the code does and what a clinician could safely use is large.
 
-The single most important defect is not a modeling weakness. It is that `POST /predict` with an empty body returns `prediction="ckd"`, `ckd_score=0.7364311275557428`, `risk_band="HIGH"`, and `imputation_count=24`. That is a confident false result produced from no patient evidence. It is reproduced in this inspection and is documented in the project's own debt register, but it is still live.
+The single most important defect is not a modeling weakness. It was that `POST /predict` with an empty body returned `prediction="ckd"`, `ckd_score=0.7364311275557428`, `risk_band="HIGH"`, and `imputation_count=24`: a confident false result produced from no patient evidence. It was reproduced in this inspection and is documented in the project's own debt register. **As of 2026-12-02 the API and service paths abstain** — see `docs/adr/0001-evidence-policy.md` — but the CLI (`scripts/predict.py`) and the interactive agent still bypass the policy and remain open.
 
-The project's honesty is its best feature. Its honesty is also what makes the remaining gaps easy to see: the README correctly labels the federated and multimodal results as simulations/provisional, and the model card correctly says the score is not a calibrated probability. The problem is that the live API still returns a band that a reader will interpret as risk.
+The project's honesty is its best feature. Its honesty is also what makes the remaining gaps easy to see: the README correctly labels the federated and multimodal results as simulations/provisional, and the model card correctly says the score is not a calibrated probability. The problem was that the live API returned a band that a reader would interpret as risk; the API now refuses when the evidence is too thin.
 
 ---
 
@@ -281,11 +281,11 @@ Severity: **Critical** = patient harm or unsafe deployment; **High** = blocks cr
 
 | ID | Severity | Finding | Evidence | Status |
 |---|---|---|---|---|
-| C1 | Critical | All-null input returns `ckd`, `ckd_score=0.736`, `risk_band=HIGH`, `imputation_count=24`. | `src/services/clinical_prediction.py:196-208`; live call output; no evidence gate before `_prepare` | **OPEN, VERIFIED** |
+| C1 | Critical | All-null input returns `ckd`, `ckd_score=0.736`, `risk_band=HIGH`, `imputation_count=24`. | `src/services/clinical_prediction.py:196-208`; live call output; no evidence gate before `_prepare` | **FIXED (API/service) 2026-12-02** — `EvidencePolicy` now abstains; CLI/agent still open |
 | C2 | Critical | API has no authentication or authorization; `/predict` and `/predict/batch` are open to any caller. | `api/main.py:7-23`; no auth dependency in `api/dependencies.py`; no middleware | **OPEN** |
 | C3 | Critical | The stated Ethiopian clinical use is unsupported by any Ethiopian data; only UCI is present. | `data/README.md`; `src/data/datasets.py` Ethiopian spec empty; no external validation artifact | **OPEN** |
 | H1 | High | `ckd_score` is a tree-vote fraction presented beside a HIGH/MODERATE/LOW band; users will read it as probability. | `src/models/tabular_model.py:135-158`; `api/schemas.py:45-46`; `DISCLAIMER` exists but does not rename the field | **OPEN** |
-| H2 | High | Zero HTTP contract tests. `fastapi.testclient.TestClient` fails in the venv because neither `httpx` nor `httpx2` is installed. | `tests/` has 12 test modules, none imports `TestClient`; `python -c "from fastapi.testclient import TestClient"` → `ModuleNotFoundError: No module named 'httpx'`; Starlette 1.3.1 wants `httpx2` | **OPEN, VERIFIED** |
+| H2 | High | Zero HTTP contract tests. `fastapi.testclient.TestClient` fails in the venv because neither `httpx` nor `httpx2` is installed. | `tests/` has 12 test modules, none imports `TestClient`; `python -c "from fastapi.testclient import TestClient"` → `ModuleNotFoundError: No module named 'httpx'`; Starlette 1.3.1 wants `httpx2` | **FIXED 2026-12-02** — `httpx2==2.17.0`; `tests/test_api_contract.py` |
 | H3 | High | Model artifacts are gitignored; a clean checkout cannot serve the API without a training run. | `.gitignore` ignores `saved_models/*`; only `.gitkeep` tracked | **OPEN** |
 | H4 | High | "Federated" is a single-machine simulation; no DP, no secure aggregation, no real sites; hardcoded Windows temp path. | `src/federated/server.py:115-154`; `partition_data` at `client.py:66`; `C:\Temp` at `server.py:154` | **OPEN, SIMULATION** |
 | H5 | High | Imaging and fusion numbers are provisional and not reproducible from the current scripts; CT classes are not CKD. | `src/models/imaging_model.py:25-26`; `src/data/pair_modalities.py:7-9`; `scripts/train_imaging.py:28`; no metrics JSON | **OPEN** |

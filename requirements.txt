@@ -25,7 +25,10 @@ rich==14.3.4
 fastapi==0.138.2
 uvicorn==0.49.0
 pydantic==2.13.4
-httpx==0.28.1
+# Starlette 1.3.1's TestClient requires the httpx2 package, not httpx. The old
+# httpx pin was never installed by the test environment and the API had no
+# tests to notice; tests/test_api_contract.py is the first caller.
+httpx2==2.17.0
 
 # Testing (all sprints)
 pytest==9.1.1

@@ -24,11 +24,12 @@
 ## 2. Critical debt
 
 ### TD-01 — All-null and low-evidence input produces a HIGH-risk verdict
-- **Evidence (VERIFIED):** `POST /predict` with 24 nulls → `prediction="ckd"`, `ckd_score=0.7364`, `risk_band="HIGH"`, `imputation_count=24`. `age=40` alone → HIGH, 23 imputed.
-- **Cause:** `TabularPreprocessor` imputes every missing numeric with the training median and every binary with the mode; the service then scores unconditionally. `imputation_count` is reported but not enforced.
+- **Evidence (VERIFIED, historical):** `POST /predict` with 24 nulls → `prediction="ckd"`, `ckd_score=0.7364`, `risk_band="HIGH"`, `imputation_count=24`. `age=40` alone → HIGH, 23 imputed.
+- **Cause:** `TabularPreprocessor` imputes every missing numeric with the training median and every binary with the mode; the service then scored unconditionally. `imputation_count` was reported but not enforced.
 - **Impact:** False reassurance or false alarm from non-answers; unusable as a screening tool; unsafe in any patient-facing context.
-- **Fix:** Add `EvidencePolicy` before inference; require a clinically agreed core panel; cap imputation; return `insufficient_data` / `low_evidence` with no band. Add tests for 0, 1, half, and core-complete rows. Update API schema, CLI, batch, and report.
-- **Effort:** S–M.
+- **Status (2026-12-02): API and service paths FIXED; CLI/agent still open.** `src/services/evidence_policy.py` now runs before inference. Empty or core-incomplete rows return `insufficient_data` with no prediction and no band; rows at or above 50% imputed return `low_evidence` and cannot present a `HIGH` band. Contract tests cover 0/24, 1/24, half-missing, complete, and batch JSON/CSV. The policy is provisional pending clinical review — see `docs/adr/0001-evidence-policy.md`.
+- **Remaining:** `scripts/predict.py` and `src/agent/chatbot.py` still score directly and bypass the policy. They must be wired through the service (or apply the policy locally) before the CLI is called safe.
+- **Effort:** S–M (API done; CLI remains).
 - **Blocking:** every deployment, every patient-facing UI, every clinical claim.
 - **Owner:** Backend + clinical review.
 
@@ -58,9 +59,9 @@
 - **Blocking:** patient-facing probability display.
 
 ### TD-05 — No API tests; `TestClient` is unavailable
-- **Evidence (VERIFIED):** `tests/` has no API test file; `TestClient` raises `RuntimeError` requiring `httpx2`, which is not in requirements. API smoke tests were run manually with a live uvicorn + `requests`.
-- **Impact:** Contract regressions are invisible; the removed frontend was the only consumer-side guard.
-- **Fix:** Add the test dependency, test all endpoints, validation failures, abstention, batch CSV/JSON, path redaction. Build a tiny fixture model so tests do not need `saved_models/`.
+- **Evidence (VERIFIED, historical):** `tests/` had no API test file; `TestClient` raised `RuntimeError` requiring `httpx2`, which was not in requirements. API smoke tests were run manually with a live uvicorn + `requests`.
+- **Status (2026-12-02): RESOLVED.** `requirements.txt` now pins `httpx2==2.17.0`, and `tests/test_api_contract.py` exercises `/predict`, `/predict/batch` (JSON and CSV), `/health`, `/model`, validation failures, abstention, low-evidence capping, and path redaction against a real model trained in-test. The suite passes on a clean checkout with no `saved_models/` bundle.
+- **Residual:** the tests do not yet cover auth, rate limits, or request-size limits, because those features do not exist (TD-02).
 - **Effort:** S–M.
 - **Blocking:** safe API changes.
 
@@ -255,4 +256,4 @@ Some debt is better deleted than fixed:
 
 ## 8. Evidence and maintenance
 
-This register is based on the audit dated 2026-11-28. Re-verify any item before relying on it. The current test baseline is **242 passed, 3 warnings**. The API was smoke-tested live; there is still no API test suite. Update this file when an item is fixed, and link the commit or PR that fixed it.
+This register is based on the audit dated 2026-11-28 and updated 2026-12-02. Re-verify any item before relying on it. The current test baseline is **272 passed, 3 warnings**. The API contract suite exists (`tests/test_api_contract.py`) and covers the abstention paths. Update this file when an item is fixed, and link the commit or PR that fixed it.

@@ -143,7 +143,7 @@ Appends `prediction`, `p_ckd`, `risk_band`, and `n_imputed` to every row. Warns 
 
 ### FastAPI inference backend
 
-Four endpoints verified against a live server:
+Four endpoints, now covered by `tests/test_api_contract.py`:
 
 | Endpoint | Description |
 |---|---|
@@ -151,6 +151,8 @@ Four endpoints verified against a live server:
 | `GET /model` | Model metadata, version, feature schema, performance metrics |
 | `POST /predict` | Single patient assessment with optional SHAP explanation |
 | `POST /predict/batch` | CSV or JSON batch scoring |
+
+Every prediction response carries `status` (`ok`, `low_evidence`, `insufficient_data`) and an `evidence` summary. When the policy abstains, `prediction`, `ckd_score` and `risk_band` are `null`: the API never returns a band from an empty or core-incomplete row. See [docs/adr/0001-evidence-policy.md](docs/adr/0001-evidence-policy.md).
 
 ### Frontend status
 
@@ -231,7 +233,7 @@ python -m src.agent.chatbot         # run a consultation
 # Heavier dependencies (imaging, federated learning, SHAP)
 make setup-advanced
 
-# Test suite (242 tests)
+# Test suite (272 tests)
 make test
 ```
 
@@ -313,7 +315,7 @@ scripts/
   make_model_card.py         # regenerates MODEL_CARD.md from the metrics file (--check in CI)
   ...                        # one entry point per remaining training/data task
 notebooks/                   # executed EDA (missingness, class balance, distributions)
-tests/                       # pytest — 242 tests across every module
+tests/                       # pytest — 272 tests across every module
 MODEL_CARD.md                # generated: intended use, measured performance, limitations
 saved_models/                # trained models + measured metrics (regenerable, not committed)
 data/
@@ -328,7 +330,7 @@ AUDIT.md                     # engineering audit + full record of every fix appl
 
 - **80 test rows.** Every confidence interval is 4–20 points wide. Differences of one or two patients between components are not distinguishable at this sample size.
 - **`p_ckd` is not a calibrated probability.** It is the fraction of random-forest trees voting for CKD. 0.80 does not mean 80% of such patients have CKD. The agent states this every time it displays the score.
-- **Missing data is dangerous.** An all-null assessment currently returns a `HIGH` band because the preprocessor imputes all 24 fields. A score built from mostly imputed inputs is not evidence. This is tracked as the top P0 debt item in [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md); do not deploy the API without a minimum-evidence guard.
+- **Missing data is dangerous — and now gated in the API.** The preprocessor imputes every missing field from the training population, so a score built from mostly imputed inputs is not evidence. `EvidencePolicy` now runs before inference in the service layer: an empty or core-incomplete row returns `status="insufficient_data"` with no prediction and no band, and a half-imputed row cannot present a `HIGH` band. The policy is **provisional pending clinical review**; see [docs/adr/0001-evidence-policy.md](docs/adr/0001-evidence-policy.md). The CLI (`scripts/predict.py`) and the interactive agent still score directly and are the next path to gate.
 - **Fusion underperforms the tabular baseline** because the tabular-imaging pairing is synthetic. This is documented, not hidden.
 - **The multi-dataset ingestion path is tested but not yet exercised on real foreign data.** The registered `ethiopian` spec is a placeholder whose column mapping has never been checked against the actual file — because the file has not arrived.
 - **Federated learning is a local simulation.** Three clients on one machine. No real network, no real institution separation.
@@ -365,6 +367,7 @@ Every number in this repository is from an actual executed run. Results are labe
 | [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md) | Phased delivery plan |
 | [RESEARCH_AND_METHODOLOGY_REVIEW.md](RESEARCH_AND_METHODOLOGY_REVIEW.md) | Methods, validity, novelty review |
 | [FRONTEND_REMOVAL_REPORT.md](FRONTEND_REMOVAL_REPORT.md) | Frontend removal scope and evidence |
+| [docs/adr/0001-evidence-policy.md](docs/adr/0001-evidence-policy.md) | ADR: minimum-evidence policy, core panel, abstention |
 | [docs/archive/frontend-v1/](docs/archive/frontend-v1/README.md) | HISTORICAL: removed frontend specifications |
 | [data/README.md](data/README.md) | Data sourcing, licensing, ingestion walkthrough |
 | [REPOSITORY_GOVERNANCE.md](REPOSITORY_GOVERNANCE.md) | Development conventions |

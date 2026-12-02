@@ -183,8 +183,8 @@ Use the "Run workflow" button (workflow_dispatch) in the GitHub Actions UI. Neve
 ### What CI does not cover yet
 
 - E2E tests (Playwright) — appropriate once a replacement frontend is deployed
-- API contract tests — the 242-test backend suite has no TestClient coverage today
-- Coverage reporting — the 242-test suite gives adequate signal without a coverage gate
+- Auth, rate-limit, and request-size tests — those features do not exist yet (TD-02)
+- Coverage reporting — the 272-test suite gives adequate signal without a coverage gate
 - Dependabot — manual quarterly dependency review preferred at this project scale
 
 ---
@@ -222,6 +222,7 @@ If a backend deployment requires credentials (database URLs, service keys), they
 | `DEVELOPMENT_ROADMAP.md` | Phased delivery plan |
 | `RESEARCH_AND_METHODOLOGY_REVIEW.md` | Methods and validity review |
 | `FRONTEND_REMOVAL_REPORT.md` | Removal scope, evidence, rollback |
+| `docs/adr/0001-evidence-policy.md` | Decision record: minimum-evidence policy and abstention |
 | `data/README.md` | Data sourcing, licensing, how to add a dataset |
 | `REPOSITORY_GOVERNANCE.md` | This file — development conventions |
 
