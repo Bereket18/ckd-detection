@@ -233,7 +233,7 @@ python -m src.agent.chatbot         # run a consultation
 # Heavier dependencies (imaging, federated learning, SHAP)
 make setup-advanced
 
-# Test suite (278 tests)
+# Test suite (294 tests)
 make test
 ```
 
@@ -253,9 +253,12 @@ export is mapped by the spec that already describes that source rather than by
 renaming headers by hand. `python scripts/train_baseline.py --list-datasets`
 prints what is registered (`uci` and the `ethiopian` placeholder).
 
-It appends `status`, `prediction`, `p_ckd`, `risk_band`, and **`n_imputed`** to
-every input row. `n_imputed` is not bookkeeping: a nearly empty row otherwise
-gets a confident-looking score with nothing to signal how little of it came from
+It appends `status`, `prediction`, `p_ckd`, `score_kind`, `risk_band`, and
+**`n_imputed`** to every input row. `score_kind` says whether `p_ckd` is a
+calibrated probability (`calibrated`) or the model's raw score from a bundle
+with no calibrator (`uncalibrated`). `n_imputed` is not bookkeeping: a nearly
+empty row otherwise gets a confident-looking score with nothing to signal how
+little of it came from
 the patient. Rows with at least half their features imputed are marked
 `low_evidence` and their HIGH band is capped at MODERATE. Rows missing a core
 field receive no prediction and no band. An entirely **absent** column is
@@ -317,7 +320,7 @@ scripts/
   make_model_card.py         # regenerates MODEL_CARD.md from the metrics file (--check in CI)
   ...                        # one entry point per remaining training/data task
 notebooks/                   # executed EDA (missingness, class balance, distributions)
-tests/                       # pytest — 278 tests across every module
+tests/                       # pytest — 294 tests across every module
 MODEL_CARD.md                # generated: intended use, measured performance, limitations
 saved_models/                # trained models + measured metrics (regenerable, not committed)
 data/
@@ -331,7 +334,7 @@ AUDIT.md                     # engineering audit + full record of every fix appl
 ## Model limitations
 
 - **80 test rows.** Every confidence interval is 4–20 points wide. Differences of one or two patients between components are not distinguishable at this sample size.
-- **`p_ckd` is not a calibrated probability.** It is the fraction of random-forest trees voting for CKD. 0.80 does not mean 80% of such patients have CKD. The agent states this every time it displays the score.
+- **`p_ckd` is calibrated on UCI data, and that calibration does not travel.** The saved bundle carries a post-hoc calibrator (currently Platt/sigmoid, fitted on out-of-fold training predictions), so on this population the score can be read as a probability. It has not been calibrated or validated on Ethiopian patients, and a score of 0.80 must not be read as "80% of local patients" without that external work. Responses carry `score_kind` so a bundle without a calibrator is labelled rather than implying otherwise; the model card reports the measured Brier/ECE comparison and reliability table.
 - **Missing data is dangerous — and now gated on every inference path.** The preprocessor imputes missing fields from the training population, so a score built from mostly imputed inputs is not evidence. `EvidencePolicy` runs before inference in the API, `scripts/predict.py`, and the interactive agent: an empty or core-incomplete row returns `insufficient_data` with no prediction and no band, and a half-imputed row cannot present a `HIGH` band. The policy is **provisional pending clinical review**; see [docs/adr/0001-evidence-policy.md](docs/adr/0001-evidence-policy.md).
 - **Fusion underperforms the tabular baseline** because the tabular-imaging pairing is synthetic. This is documented, not hidden.
 - **The multi-dataset ingestion path is tested but not yet exercised on real foreign data.** The registered `ethiopian` spec is a placeholder whose column mapping has never been checked against the actual file — because the file has not arrived.
@@ -360,7 +363,7 @@ Every number in this repository is from an actual executed run. Results are labe
 |---|---|
 | [README.md](README.md) | This file — project overview |
 | [AUDIT.md](AUDIT.md) | Engineering audit: 23 findings, all closed, with evidence |
-| [MODEL_CARD.md](MODEL_CARD.md) | Model card: intended use, metrics, limitations, calibration caveat |
+| [MODEL_CARD.md](MODEL_CARD.md) | Model card: intended use, metrics, limitations, measured calibration |
 | [PROJECT_AUDIT.md](PROJECT_AUDIT.md) | Full audit, scorecard, findings, risks |
 | [CURRENT_ARCHITECTURE.md](CURRENT_ARCHITECTURE.md) | What the repository actually contains now |
 | [PROPOSED_ARCHITECTURE.md](PROPOSED_ARCHITECTURE.md) | Proposed replacement architecture |
@@ -370,6 +373,7 @@ Every number in this repository is from an actual executed run. Results are labe
 | [RESEARCH_AND_METHODOLOGY_REVIEW.md](RESEARCH_AND_METHODOLOGY_REVIEW.md) | Methods, validity, novelty review |
 | [FRONTEND_REMOVAL_REPORT.md](FRONTEND_REMOVAL_REPORT.md) | Frontend removal scope and evidence |
 | [docs/adr/0001-evidence-policy.md](docs/adr/0001-evidence-policy.md) | ADR: minimum-evidence policy, core panel, abstention |
+| [docs/adr/0002-probability-calibration.md](docs/adr/0002-probability-calibration.md) | ADR: post-hoc calibration, one-SE method selection, `score_kind` |
 | [docs/archive/frontend-v1/](docs/archive/frontend-v1/README.md) | HISTORICAL: removed frontend specifications |
 | [data/README.md](data/README.md) | Data sourcing, licensing, ingestion walkthrough |
 | [REPOSITORY_GOVERNANCE.md](REPOSITORY_GOVERNANCE.md) | Development conventions |

@@ -30,6 +30,7 @@ from src.agent import dialogue_fsm  # noqa: E402
 from src.data.load_tabular import fetch_uci_ckd  # noqa: E402
 from src.data.preprocess import encoded_feature_frame, prepare_tabular  # noqa: E402
 from src.explain.shap_utils import explain_prediction, explanation_to_sentence  # noqa: E402
+from src.models import calibration  # noqa: E402
 from src.models.tabular_model import risk_band  # noqa: E402
 from src.services.evidence_policy import (  # noqa: E402
     STATUS_LOW_EVIDENCE,
@@ -233,6 +234,11 @@ def load_preprocessor():
     return joblib.load(config.TABULAR_PREPROCESSOR_PATH)
 
 
+def load_calibrator():
+    """The saved post-hoc calibrator, or None for a pre-calibration bundle."""
+    return calibration.load_calibrator(config.TABULAR_CALIBRATOR_PATH)
+
+
 def answers_to_feature_row(answers: dict, preprocessor) -> pd.DataFrame:
     """
     Converts one patient's raw answers into the exact model-ready format.
@@ -311,6 +317,7 @@ def run_agent() -> None:
         )
         return
 
+    calibrator = load_calibrator()
     answers = collect_patient_data(preprocessor)
 
     # The same policy the HTTP service uses, applied before any model call. The
@@ -340,7 +347,12 @@ def run_agent() -> None:
         # accuracy and recall reported in MODEL_CARD.md describe exactly what is
         # shown here. The probability is additional information about the same
         # decision, never a third outcome.
-        probability = float(model.predict_proba(feature_row)[0][1])
+        raw_probability = float(model.predict_proba(feature_row)[0][1])
+        probability = (
+            calibrator.transform_one(raw_probability)
+            if calibrator is not None
+            else raw_probability
+        )
         band = cap_risk_band(risk_band(probability), decision)
         background = load_background_data(preprocessor)
         impacts = explain_prediction(
@@ -367,11 +379,21 @@ def run_agent() -> None:
     # over it -- calibrating would change the saved model and could move the
     # measured recall below config.MIN_ACCEPTABLE_RECALL -- so the caveat is
     # part of the output and the Brier score is in the card.
+    if calibrator is not None and calibrator.is_calibrated:
+        score_note = (
+            "A post-hoc calibrated probability, fitted on UCI training data. "
+            "Calibration does not transfer automatically to another population. "
+            "See MODEL_CARD.md for the measured Brier score and reliability."
+        )
+    else:
+        score_note = (
+            "An uncalibrated confidence score, not a calibrated probability. "
+            "See MODEL_CARD.md for the measured Brier score and what it does and "
+            "does not establish."
+        )
     confidence_block = (
         f"Model confidence P(CKD) = {probability:.2f}   ({band} band)\n"
-        f"[dim]An uncalibrated confidence score, not a calibrated probability. "
-        f"See MODEL_CARD.md for the measured Brier score and what it does and "
-        f"does not establish.[/dim]"
+        f"[dim]{score_note}[/dim]"
     )
     if decision.status == STATUS_LOW_EVIDENCE:
         confidence_block = (

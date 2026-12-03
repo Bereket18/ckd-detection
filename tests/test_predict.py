@@ -185,6 +185,27 @@ def test_cli_complete_core_row_is_scored(bundle, patients):
     assert scored["risk_band"].iloc[0] in {"LOW", "MODERATE", "HIGH"}
 
 
+def test_cli_applies_a_supplied_calibrator_without_changing_the_verdict(bundle, patients):
+    from src.models.calibration import fit_calibrator
+
+    model, preprocessor = bundle
+    calibrator, _ = fit_calibrator(
+        [0.05, 0.2, 0.4, 0.6, 0.8, 0.95] * 30,
+        [0, 0, 0, 1, 1, 1] * 30,
+        method="sigmoid",
+    )
+
+    row = patients.head(1)
+    raw = predict.score(row, model, preprocessor)
+    calibrated = predict.score(row, model, preprocessor, calibrator=calibrator)
+
+    assert raw["score_kind"].iloc[0] == "uncalibrated"
+    assert calibrated["score_kind"].iloc[0] == "calibrated"
+    # Calibration reshapes the score, not the measured decision rule.
+    assert calibrated["prediction"].iloc[0] == raw["prediction"].iloc[0]
+    assert calibrated["p_ckd"].iloc[0] != raw["p_ckd"].iloc[0]
+
+
 def test_the_verdict_is_the_same_0_5_boundary_the_metrics_describe(bundle, patients):
     """
     prediction must be model.predict, not a re-derivation from p_ckd. If the two

@@ -18,7 +18,7 @@ from src.explain.shap_utils import (
     explanation_to_sentence,
     get_explainer,
 )
-from src.models import tabular_model
+from src.models import calibration, tabular_model
 from src.services.evidence_policy import (
     EvidenceDecision,
     EvidencePolicy,
@@ -60,6 +60,7 @@ class ClinicalPredictionService:
         metrics: dict | None = None,
         artifact_metadata: dict | None = None,
         evidence_policy: EvidencePolicy | None = None,
+        calibrator: calibration.ProbabilityCalibrator | None = None,
     ):
         self.model = model
         self.preprocessor = preprocessor
@@ -67,6 +68,7 @@ class ClinicalPredictionService:
         self.metrics = metrics or {}
         self.artifact_metadata = artifact_metadata or {}
         self.evidence_policy = evidence_policy or EvidencePolicy()
+        self.calibrator = calibrator
         self.feature_columns = list(preprocessor.feature_columns)
         self._verify_schema()
         self.explainer = get_explainer(self.model, self.background)
@@ -86,6 +88,9 @@ class ClinicalPredictionService:
             model = joblib.load(paths["model"])
             preprocessor = joblib.load(paths["preprocessor"])
             background = joblib.load(paths["shap_background"])
+            # Optional: a pre-calibration bundle still loads, and the response
+            # then says its score is uncalibrated rather than implying otherwise.
+            calibrator = calibration.load_calibrator(paths["calibrator"])
         except Exception as exc:
             raise ArtifactLoadError(f"Could not load the clinical artifact bundle: {exc}") from exc
 
@@ -100,7 +105,14 @@ class ClinicalPredictionService:
             for name, path in paths.items()
             if path.exists()
         }
-        return cls(model, preprocessor, background, metrics, artifact_metadata)
+        return cls(
+            model,
+            preprocessor,
+            background,
+            metrics,
+            artifact_metadata,
+            calibrator=calibrator,
+        )
 
     @classmethod
     def from_components(
@@ -109,13 +121,23 @@ class ClinicalPredictionService:
         preprocessor,
         background: pd.DataFrame | None = None,
         metrics: dict | None = None,
+        calibrator: calibration.ProbabilityCalibrator | None = None,
     ) -> "ClinicalPredictionService":
         if background is None:
             background = pd.DataFrame(
                 np.zeros((1, len(preprocessor.feature_columns))),
                 columns=preprocessor.feature_columns,
             )
-        return cls(model, preprocessor, background, metrics)
+        return cls(
+            model, preprocessor, background, metrics, calibrator=calibrator
+        )
+
+    @property
+    def score_kind(self) -> str:
+        """Whether `ckd_score` is a probability or still a raw model score."""
+        if self.calibrator is not None and self.calibrator.is_calibrated:
+            return "calibrated"
+        return "uncalibrated"
 
     def _verify_schema(self) -> None:
         expected = self.feature_columns
@@ -206,6 +228,7 @@ class ClinicalPredictionService:
             "status": decision.status,
             "prediction": None,
             "ckd_score": None,
+            "score_kind": None,
             "risk_band": None,
             "evidence": decision.as_dict(),
             "abstention_reason": decision.abstention_reason,
@@ -226,12 +249,21 @@ class ClinicalPredictionService:
         drivers: list[dict],
     ) -> dict:
         label = "ckd" if prediction == 1 else "notckd"
-        band = cap_risk_band(tabular_model.risk_band(probability), decision)
+        # The verdict stays model.predict() -- the threshold the measured
+        # accuracy and recall describe. Calibration only reshapes the score
+        # shown beside it and the band derived from that score.
+        score = (
+            self.calibrator.transform_one(probability)
+            if self.calibrator is not None
+            else probability
+        )
+        band = cap_risk_band(tabular_model.risk_band(score), decision)
         impacts = [(item["feature"], item["value"]) for item in drivers]
         return {
             "status": decision.status,
             "prediction": label,
-            "ckd_score": probability,
+            "ckd_score": score,
+            "score_kind": self.score_kind,
             "risk_band": band,
             "evidence": decision.as_dict(),
             "abstention_reason": decision.abstention_reason,
@@ -301,6 +333,7 @@ class ClinicalPredictionService:
             None if row["ckd_score"] is None else round(row["ckd_score"], 4)
             for row in results
         ]
+        out["score_kind"] = [row["score_kind"] for row in results]
         out["risk_band"] = [row["risk_band"] for row in results]
         out["n_imputed"] = [row["imputation_count"] for row in results]
         if explain:
@@ -335,10 +368,18 @@ class ClinicalPredictionService:
                 if key in self.metrics
             },
             "artifacts": self.artifact_metadata,
+            "score_kind": self.score_kind,
+            "calibration": self.metrics.get("calibration"),
             "limitations": [
                 "Research screening prototype; not a medical diagnosis.",
                 "Trained on the UCI CKD dataset and not validated on Ethiopian patients.",
-                "The CKD score is not a calibrated probability.",
+                (
+                    "The CKD score is post-hoc calibrated on UCI training data. "
+                    "Calibration does not transfer automatically to another "
+                    "population or care setting."
+                    if self.score_kind == "calibrated"
+                    else "The CKD score is not a calibrated probability."
+                ),
                 "Missing values are imputed from the training population.",
                 "Imaging, fusion, and federated experiments are not active inference inputs.",
             ],

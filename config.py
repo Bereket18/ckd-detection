@@ -20,6 +20,10 @@ TABULAR_MODEL_PATH = SAVED_MODELS_DIR / "tabular_model.joblib"
 # to be saved too, or live patient input is transformed differently than
 # the training data was. See AUDIT.md (P0-3).
 TABULAR_PREPROCESSOR_PATH = SAVED_MODELS_DIR / "tabular_preprocessor.joblib"
+# Post-hoc probability calibrator fitted on out-of-fold training predictions.
+# Optional: a bundle without one still scores, and its output is labelled
+# uncalibrated rather than silently passing a vote fraction off as a probability.
+TABULAR_CALIBRATOR_PATH = SAVED_MODELS_DIR / "tabular_calibrator.joblib"
 # Measured held-out metrics for the baseline, written by train_baseline.py.
 # Sprints 4 and 5 compare themselves against the baseline; they used to
 # hardcode its accuracy, which silently became false the moment the
@@ -51,16 +55,19 @@ MODEL_CARD_PATH = ROOT_DIR / "MODEL_CARD.md"
 
 def artifact_paths(suffix: str = "") -> dict:
     """
-    The four files that together make up one trained tabular bundle.
+    The files that together make up one trained tabular bundle.
 
     suffix="" gives the default bundle -- the one src/agent/chatbot.py loads.
     Passing a suffix (train_baseline.py --out-suffix) keeps an experimental run,
     e.g. a model trained on a combined multi-dataset feature intersection, from
     overwriting the model being demonstrated.
 
-    All four must be written together: a model without its matching
-    preprocessor cannot transform patient input, and a background sample from a
-    different feature set would produce meaningless SHAP attributions.
+    The model, preprocessor, metrics and SHAP background must be written
+    together: a model without its matching preprocessor cannot transform patient
+    input, and a background sample from a different feature set would produce
+    meaningless SHAP attributions. The calibrator is optional, so an older or
+    hand-built bundle still loads; callers must then label the score
+    uncalibrated instead of assuming it is a probability.
     """
     tag = f"_{suffix}" if suffix else ""
     return {
@@ -68,6 +75,7 @@ def artifact_paths(suffix: str = "") -> dict:
         "preprocessor": SAVED_MODELS_DIR / f"tabular_preprocessor{tag}.joblib",
         "metrics": SAVED_MODELS_DIR / f"tabular_metrics{tag}.json",
         "shap_background": SAVED_MODELS_DIR / f"shap_background{tag}.joblib",
+        "calibrator": SAVED_MODELS_DIR / f"tabular_calibrator{tag}.joblib",
     }
 
 # ---------------------------------------------------------------------------

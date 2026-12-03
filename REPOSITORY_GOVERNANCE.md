@@ -184,7 +184,7 @@ Use the "Run workflow" button (workflow_dispatch) in the GitHub Actions UI. Neve
 
 - E2E tests (Playwright) — appropriate once a replacement frontend is deployed
 - Auth, rate-limit, and request-size tests — those features do not exist yet (TD-02)
-- Coverage reporting — the 278-test suite gives adequate signal without a coverage gate
+- Coverage reporting — the 294-test suite gives adequate signal without a coverage gate
 - Dependabot — manual quarterly dependency review preferred at this project scale
 
 ---
@@ -297,7 +297,7 @@ These rules exist because this project reports measured numbers that could influ
 
 5. **Confidence intervals are not decoration.** On 80 test rows, one misclassified patient moves accuracy by 1.25 points. A bare point estimate implies precision the sample cannot support. Every reported metric includes its Wilson 95% CI.
 
-6. **The calibration caveat is always stated.** `p_ckd` is the fraction of trees voting for CKD, not a calibrated probability. 0.80 does not mean 80% of such patients have CKD. The agent states this every time it displays the score.
+6. **The calibration scope is always stated.** `p_ckd` comes from a post-hoc calibrator fitted on UCI training data, so it is a probability for that population — not for an Ethiopian or any other unvalidated population. The response carries `score_kind` (`calibrated` / `uncalibrated`), so an older bundle cannot imply a guarantee it does not have. The agent and model card state this every time the score is displayed.
 
 ---
 

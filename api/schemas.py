@@ -58,6 +58,10 @@ class PredictionResponse(BaseModel):
     status: Literal["ok", "low_evidence", "insufficient_data"]
     prediction: Literal["ckd", "notckd"] | None
     ckd_score: float | None = Field(default=None, ge=0.0, le=1.0)
+    # "calibrated" means ckd_score is a post-hoc calibrated probability;
+    # "uncalibrated" means the bundle predates calibration and the number is the
+    # model's raw score. Null on abstention.
+    score_kind: Literal["calibrated", "uncalibrated"] | None
     risk_band: Literal["LOW", "MODERATE", "HIGH"] | None
     evidence: EvidenceSummary
     abstention_reason: str | None
@@ -73,6 +77,7 @@ class BatchPredictionItem(BaseModel):
     status: Literal["ok", "low_evidence", "insufficient_data"]
     prediction: Literal["ckd", "notckd"] | None
     ckd_score: float | None = Field(default=None, ge=0.0, le=1.0)
+    score_kind: Literal["calibrated", "uncalibrated"] | None
     risk_band: Literal["LOW", "MODERATE", "HIGH"] | None
     evidence: EvidenceSummary
     abstention_reason: str | None

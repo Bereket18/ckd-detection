@@ -35,7 +35,7 @@ from src.data.datasets import (  # noqa: E402
     SchemaMismatchError, available_datasets, combine_datasets,
 )
 from src.data.preprocess import prepare_tabular  # noqa: E402
-from src.models import tabular_model  # noqa: E402
+from src.models import calibration, tabular_model  # noqa: E402
 
 
 def parse_args(argv=None):
@@ -204,6 +204,67 @@ def main(argv=None):
     print(f"\n{format_threshold_sweep(results['threshold_sweep'])}")
     print(f"\n{results['classification_report']}")
 
+    # Calibration. The verdict and every metric above stay exactly as measured:
+    # the calibrator is a monotonic map from the model's raw score to a
+    # probability, fitted on out-of-fold training predictions. What changes is
+    # the number shown to a user, which can then be read as a probability.
+    print("Fitting probability calibration on out-of-fold training predictions...")
+    oof = calibration.out_of_fold_probabilities(best_model, X_train, y_train)
+    calibrator, selection = calibration.fit_calibrator(oof, y_train)
+    raw_test = best_model.predict_proba(X_test)[:, 1]
+    calibrated_test = calibrator.transform(raw_test)
+
+    raw_summary = calibration.score_summary(y_test, raw_test)
+    calibrated_summary = calibration.score_summary(y_test, calibrated_test)
+    raw_predictions = best_model.predict(X_test)
+    calibrated_predictions = (calibrated_test >= 0.5).astype(int)
+    decision_changes = int((calibrated_predictions != raw_predictions).sum())
+
+    print(f"  selected: {calibrator.method} ({selection.selected_by})")
+    for method in calibration.METHOD_ORDER:
+        print(
+            f"    {method:9s} cv brier "
+            f"{selection.cv_brier_mean[method]:.4f} "
+            f"(+/- {selection.cv_brier_std[method]:.4f})"
+        )
+    print(
+        f"  held-out brier: raw {raw_summary['brier']:.4f} -> "
+        f"calibrated {calibrated_summary['brier']:.4f}"
+    )
+    print(
+        f"  held-out ECE:   raw {raw_summary['ece']:.4f} -> "
+        f"calibrated {calibrated_summary['ece']:.4f}"
+    )
+    print(
+        f"  decisions changed by calibration at 0.5: {decision_changes} "
+        f"of {len(raw_predictions)}"
+    )
+    print(
+        f"  raw 0.5 maps to calibrated "
+        f"{calibrator.transform_one(0.5):.4f}; bands are applied to the "
+        f"calibrated score"
+    )
+    if decision_changes:
+        print(
+            "  WARNING: calibration changed a decision. The reported accuracy "
+            "and recall describe the raw model, so re-measure them before "
+            "describing this bundle."
+        )
+
+    results["calibration"] = {
+        "method": calibrator.method,
+        "selected_by": selection.selected_by,
+        "cv_brier_mean": selection.cv_brier_mean,
+        "cv_brier_std": selection.cv_brier_std,
+        "n_fit": calibrator.fit_n,
+        "decision_changes": decision_changes,
+        "calibrated_threshold_for_raw_0_5": round(
+            calibrator.transform_one(0.5), 6
+        ),
+        "raw": raw_summary,
+        "calibrated": calibrated_summary,
+    }
+
     provenance = {
         "datasets": names,
         "features_mode": args.features,
@@ -232,6 +293,15 @@ def main(argv=None):
             "brier_score": results["brier_score"],
             "intervals": results["intervals"],
             "n_test": results["n_test"],
+            "calibration": {
+                "method": calibrator.method,
+                "cv_brier_mean": selection.cv_brier_mean,
+                "raw_brier": raw_summary["brier"],
+                "calibrated_brier": calibrated_summary["brier"],
+                "raw_ece": raw_summary["ece"],
+                "calibrated_ece": calibrated_summary["ece"],
+                "decision_changes": decision_changes,
+            },
             "provenance": provenance,
             "saved": bool(passed_gate or args.force),
         },
@@ -259,6 +329,7 @@ def main(argv=None):
     config.SAVED_MODELS_DIR.mkdir(parents=True, exist_ok=True)
     tabular_model.save_model(best_model, paths["model"])
     joblib.dump(preprocessor, paths["preprocessor"])
+    calibration.save_calibrator(calibrator, paths["calibrator"])
     # The SHAP background, saved here rather than recomputed per consultation.
     # The reason is correctness, not latency: it guarantees the background
     # matches the data this model was actually trained on. The agent used to
@@ -272,6 +343,7 @@ def main(argv=None):
     tabular_model.save_metrics(best_name, results, paths["metrics"], provenance=provenance)
     print(f"Saved preprocessor to {paths['preprocessor']}")
     print(f"Saved final model ({best_name}) to {paths['model']}")
+    print(f"Saved {calibrator.method} calibrator to {paths['calibrator']}")
     print(f"Saved SHAP background ({X_train.shape[0]} rows) to {paths['shap_background']}")
     print(f"Saved baseline metrics to {paths['metrics']}")
     print(f"Appended run to {config.METRICS_HISTORY_PATH}")

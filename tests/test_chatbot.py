@@ -49,6 +49,7 @@ def test_run_agent_abstains_before_model_call_for_insufficient_answers(
 
     monkeypatch.setattr(chatbot, "load_trained_model", lambda: MustNotPredict())
     monkeypatch.setattr(chatbot, "load_preprocessor", lambda: preprocessor)
+    monkeypatch.setattr(chatbot, "load_calibrator", lambda: None)
     monkeypatch.setattr(chatbot, "collect_patient_data", lambda _: {"age": 50.0})
 
     chatbot.run_agent()
@@ -81,6 +82,7 @@ def test_run_agent_low_evidence_caps_high_and_labels_qualified_result(
 
     monkeypatch.setattr(chatbot, "load_trained_model", lambda: ConfidentCKD())
     monkeypatch.setattr(chatbot, "load_preprocessor", lambda: preprocessor)
+    monkeypatch.setattr(chatbot, "load_calibrator", lambda: None)
     monkeypatch.setattr(chatbot, "collect_patient_data", lambda _: answers)
     monkeypatch.setattr(
         chatbot,
