@@ -1,6 +1,6 @@
 # TECHNICAL DEBT — EthioCKD-Agent
 
-**As of:** 2026-11-28
+**As of:** 2026-12-03
 **Status:** current-state register. Items marked HISTORICAL are retained for context; they are not open work unless re-opened deliberately.
 
 **Severity:** Critical (patient harm / data loss / security), High (blocks credible use), Medium (slows delivery or erodes trust), Low (hygiene).
@@ -52,10 +52,10 @@
 ## 3. High debt
 
 ### TD-04 — `p_ckd` is not calibrated
-- **Evidence (VERIFIED):** `tabular_model.py` documents that `predict_proba` is the fraction of trees voting CKD. Brier is measured (0.0214) but no calibration is fitted. `MODEL_CARD.md` discloses the caveat.
-- **Impact:** A score of 0.80 is not "80% chance"; the band can be over-trusted.
-- **Fix:** Calibrate on a validation split (isotonic/Platt), store the calibrator in the bundle, report reliability and Brier before/after. If calibration is rejected, rename the field and remove probability language.
-- **Effort:** M.
+- **Evidence (VERIFIED, historical):** `tabular_model.py` documented that `predict_proba` is the fraction of trees voting CKD. Brier was measured (0.0214) but no calibration was fitted. `MODEL_CARD.md` disclosed the caveat.
+- **Status (2026-12-03): implementation FIXED.** `src/models/calibration.py` fits a post-hoc calibrator on out-of-fold training predictions, selects the simplest method within one standard error of the best cross-validated Brier score, and stores it beside the model. The current split selects sigmoid (raw 0.5 → 0.5442). Held-out Brier moved 0.0214 → 0.0199, ECE 0.0700 → 0.0519, with **0 decision changes**; the verdict remains `model.predict`. The service, CSV CLI and agent apply the calibrator and expose `score_kind` (`calibrated`/`uncalibrated`), and `MODEL_CARD.md` renders the measured comparison and reliability table. Bundles without a calibrator still load and are labelled `uncalibrated`. See `docs/adr/0002-probability-calibration.md`.
+- **Remaining:** Clinical sign-off on displaying a calibrated probability, and external calibration (slope/intercept, reliability) on the target population. Calibration on UCI does not transfer automatically.
+- **Effort:** S (implementation done; clinical/external validation outstanding).
 - **Blocking:** patient-facing probability display.
 
 ### TD-05 — No API tests; `TestClient` is unavailable
@@ -236,7 +236,8 @@ flowchart LR
     E --> M["TD-08/09/10 research claims"]
 ```
 
-**Do first:** TD-01, TD-05, TD-04.
+**Do first:** TD-01, TD-05, TD-04 are implemented; TD-06 (clean-checkout
+bootstrap) and TD-07 (bundle manifest) are next.
 **Do before any deployment:** TD-02, TD-06, TD-07, TD-13, TD-24.
 **Do before any clinical claim:** TD-03, TD-11, TD-12.
 **Do before any multimodal claim:** TD-08, TD-09, TD-10.
@@ -256,4 +257,4 @@ Some debt is better deleted than fixed:
 
 ## 8. Evidence and maintenance
 
-This register is based on the audit dated 2026-11-28 and updated 2026-12-02. Re-verify any item before relying on it. The current test baseline is **278 passed, 3 warnings**. The API contract suite exists (`tests/test_api_contract.py`) and covers the abstention paths. Update this file when an item is fixed, and link the commit or PR that fixed it.
+This register is based on the audit dated 2026-11-28 and updated 2026-12-03. Re-verify any item before relying on it. The current test baseline is **294 passed, 3 warnings**. The API contract suite exists (`tests/test_api_contract.py`) and covers the abstention and calibration-marking paths; `tests/test_calibration.py` covers calibrator selection, monotonicity and reliability metrics. Update this file when an item is fixed, and link the commit or PR that fixed it.

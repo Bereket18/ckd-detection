@@ -99,6 +99,7 @@ def test_empty_body_abstains_without_a_band(client):
     assert body["status"] == STATUS_INSUFFICIENT
     assert body["prediction"] is None
     assert body["ckd_score"] is None
+    assert body["score_kind"] is None
     assert body["risk_band"] is None
     assert body["imputation_count"] == len(FEATURES)
     assert body["shap_drivers"] == []
@@ -139,6 +140,9 @@ def test_a_complete_row_returns_ok_with_an_evidence_summary(client, complete_pay
     assert body["status"] == STATUS_OK
     assert body["prediction"] in {"ckd", "notckd"}
     assert body["risk_band"] in {"LOW", "MODERATE", "HIGH"}
+    # The in-test service has no calibrator, so it must say so rather than imply
+    # that a raw score is a probability.
+    assert body["score_kind"] == "uncalibrated"
     assert body["evidence"] == {
         "provided": len(FEATURES),
         "imputed": 0,
@@ -185,6 +189,31 @@ def test_ok_evidence_keeps_a_high_band(service):
 
     scored = service._scored(decision, [], prediction=1, probability=0.9, drivers=[])
     assert scored["risk_band"] == "HIGH"
+    assert scored["score_kind"] == "uncalibrated"
+
+
+def test_a_calibrated_service_marks_the_score_and_bands_it(service):
+    from src.models.calibration import fit_calibrator
+
+    calibrator, _ = fit_calibrator(
+        [0.05, 0.2, 0.4, 0.6, 0.8, 0.95] * 30,
+        [0, 0, 0, 1, 1, 1] * 30,
+        method="sigmoid",
+    )
+    calibrated = ClinicalPredictionService.from_components(
+        service.model,
+        service.preprocessor,
+        background=service.background,
+        calibrator=calibrator,
+    )
+
+    decision = calibrated.evidence_policy.assess([], calibrated.feature_columns)
+    scored = calibrated._scored(decision, [], prediction=1, probability=0.9, drivers=[])
+
+    assert scored["score_kind"] == "calibrated"
+    assert scored["ckd_score"] != pytest.approx(0.9)
+    assert scored["risk_band"] == "HIGH"
+    assert calibrated.model_metadata()["score_kind"] == "calibrated"
 
 
 # ---------------------------------------------------------------------------

@@ -161,7 +161,7 @@ def test_no_measured_figure_is_typed_into_the_prose_constants(card_env):
     prose = "".join([
         make_model_card.INTENDED_USE,
         make_model_card.OUT_OF_SCOPE_USE,
-        make_model_card.CALIBRATION_NOTE,
+        make_model_card.CALIBRATION_NOTE_UNCALIBRATED,
         make_model_card.THRESHOLD_NOTE,
         make_model_card.LIMITATIONS,
     ])
@@ -335,6 +335,57 @@ def test_the_card_explains_why_the_model_was_not_calibrated(card):
     """
     assert "CalibratedClassifierCV" in card
     assert "config.MIN_ACCEPTABLE_RECALL" in card
+
+
+CALIBRATED = {
+    **METRICS,
+    "calibration": {
+        "method": "sigmoid",
+        "selected_by": "one-standard-error rule",
+        "decision_changes": 0,
+        "calibrated_threshold_for_raw_0_5": 0.5442,
+        "raw": {
+            "brier": 0.0214,
+            "ece": 0.0700,
+            "log_loss": 0.1034,
+            "reliability": [
+                {"bin_low": 0.0, "bin_high": 0.2, "n": 25,
+                 "observed": 0.0, "predicted": 0.09},
+                {"bin_low": 0.8, "bin_high": 1.0, "n": 46,
+                 "observed": 0.9783, "predicted": 0.97},
+            ],
+        },
+        "calibrated": {
+            "brier": 0.0199,
+            "ece": 0.0519,
+            "log_loss": 0.0967,
+            "reliability": [
+                {"bin_low": 0.0, "bin_high": 0.2, "n": 26,
+                 "observed": 0.0, "predicted": 0.07},
+                {"bin_low": 0.8, "bin_high": 1.0, "n": 50,
+                 "observed": 0.98, "predicted": 0.96},
+            ],
+        },
+    },
+}
+
+
+def test_a_calibrated_metrics_file_renders_the_measured_comparison(tmp_path):
+    card = make_model_card.build_card(
+        CALIBRATED, tmp_path / "tabular_metrics.json"
+    )
+
+    assert "post-hoc calibrated probability" in card
+    assert "sigmoid" in card and "one-standard-error rule" in card
+    # Raw and calibrated figures both appear, so the improvement is auditable.
+    assert "| raw | 0.0214 | 0.0700 | 0.1034 |" in card
+    assert "| calibrated | 0.0199 | 0.0519 | 0.0967 |" in card
+    assert "Calibration changed 0 decision(s)" in card
+    assert "0.5442" in card
+    assert "Calibrated-score reliability" in card
+    # The old "not calibrated" rationale must not sit beside a calibrator.
+    assert "It is a confidence score, not a calibrated probability" not in card
+    assert "does not transfer automatically" in card
 
 
 # ---------------------------------------------------------------------------

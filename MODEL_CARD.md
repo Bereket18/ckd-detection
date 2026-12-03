@@ -38,7 +38,9 @@ and research prototype.
 - **Not for triage without a lab test.** Several of the features it relies on
   are themselves laboratory results. A patient who can answer every question
   has already had the tests that matter most.
-- **Not a calibrated probability source.** See the calibration section below.
+- **Not a clinical probability without local validation.** The score is
+  post-hoc calibrated on UCI data; that calibration does not transfer
+  automatically to another population. See the calibration section below.
 - **Not for use on paediatric patients or on populations with acute kidney
   injury**; neither is represented in the training data in any identifiable way.
 
@@ -85,32 +87,37 @@ cannot support.
 
 ## Probability calibration
 
-The reported `p_ckd` is the model's raw `predict_proba` output. For the
-tree-ensemble candidates this is the fraction of trees voting for the CKD class.
-**It is a confidence score, not a calibrated probability**: a score of 0.80 does
-not mean that 80% of patients scoring 0.80 have CKD.
+The reported `p_ckd` is a **post-hoc calibrated probability**, not the model's raw score. A `sigmoid` calibrator is fitted on out-of-fold predictions from the training split and stored beside the model. The decision rule is unchanged (`model.predict`), so the accuracy and recall above still describe the verdicts shown.
 
-This project measures that gap rather than hiding or removing it. The decision
-was deliberate and is recorded here so it can be challenged:
+Method selection compared candidates by cross-validated Brier score and took the simplest method within one standard error of the best (`one-standard-error rule`). On the held-out test set:
 
-- Wrapping the selected model in `CalibratedClassifierCV` would change the saved
-  model, and with it the headline recall, which is gated at
-  `config.MIN_ACCEPTABLE_RECALL`. Trading measured recall for better-shaped
-  probabilities is a real trade-off, not a free improvement, and it was not made.
-- The Brier score below is reported instead. It is the mean squared error of the
-  predicted probabilities: lower is better, and 0.2500 is what predicting 0.5 for
-  every patient scores.
-- A reliability diagram is **not** reported, because the test set is too small
-  for one: ten bins over this many rows leaves a handful of patients per bin, and
-  the resulting curve would be mostly noise.
-- Brier conflates calibration with discrimination, so a low score is not proof of
-  calibration on its own. The caveat above stands regardless of the number.
+| Score | Brier | ECE | Log loss |
+|---|---|---|---|
+| raw | 0.0214 | 0.0700 | 0.1034 |
+| calibrated | 0.0199 | 0.0519 | 0.0967 |
 
-The interfaces reflect this. The agent prints the score with the caveat attached,
-and qualifies it as LOW / MODERATE / HIGH via `config.RISK_BAND_BOUNDS`, where
-MODERATE means "near the decision boundary, on either side" -- the case where the
-verdict would have flipped on a small change in one answer.
+Calibration changed 0 decision(s) at the 0.5 threshold. Raw 0.5 maps to calibrated 0.5442; the LOW / MODERATE / HIGH bands are applied to the calibrated score.
 
+Raw-score reliability (5 bins):
+
+| bin | n | observed CKD rate | mean predicted |
+|---|---|---|---|
+| 0.00-0.20 | 25 | 0.000 | 0.086 |
+| 0.20-0.40 | 2 | 0.000 | 0.242 |
+| 0.40-0.60 | 2 | 0.000 | 0.492 |
+| 0.60-0.80 | 5 | 0.800 | 0.723 |
+| 0.80-1.00 | 46 | 1.000 | 0.965 |
+
+Calibrated-score reliability (5 bins):
+
+| bin | n | observed CKD rate | mean predicted |
+|---|---|---|---|
+| 0.00-0.20 | 26 | 0.000 | 0.072 |
+| 0.20-0.40 | 2 | 0.000 | 0.297 |
+| 0.60-0.80 | 2 | 0.500 | 0.732 |
+| 0.80-1.00 | 50 | 0.980 | 0.956 |
+
+Calibration is fitted on UCI data and does not transfer automatically to another population or care setting. A 5-bin table is reported rather than a fine-grained curve because the test set is small; bin counts are shown so sampling noise is visible.
 ## Decision threshold
 
 The table below is **reported, not used for selection.** It is measured on the
@@ -176,8 +183,9 @@ python -m src.agent.chatbot --show-fsm    # the dialogue automaton
 The failure mode that matters here is a false negative presented with
 confidence: a patient told "LOWER RISK" who has CKD, and who therefore does not
 seek a test. The design responses are the recall-weighted tuning above, the
-explicit non-diagnostic disclaimer on every result, the uncalibrated-score
-caveat, the MODERATE band that says outright when a result is too close to the
+explicit non-diagnostic disclaimer on every result, the calibration section that
+states what the score is and where it was fitted, the MODERATE band that says
+outright when a result is too close to the
 boundary to rely on, and the reporting of imputed fields so a result built from
 population medians is not mistaken for one built from the patient.
 

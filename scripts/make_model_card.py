@@ -56,19 +56,21 @@ OUT_OF_SCOPE_USE = """\
 - **Not for triage without a lab test.** Several of the features it relies on
   are themselves laboratory results. A patient who can answer every question
   has already had the tests that matter most.
-- **Not a calibrated probability source.** See the calibration section below.
+- **Not a clinical probability without local validation.** The score is
+  post-hoc calibrated on UCI data; that calibration does not transfer
+  automatically to another population. See the calibration section below.
 - **Not for use on paediatric patients or on populations with acute kidney
   injury**; neither is represented in the training data in any identifiable way.
 """
 
-CALIBRATION_NOTE = """\
+CALIBRATION_NOTE_UNCALIBRATED = """\
 The reported `p_ckd` is the model's raw `predict_proba` output. For the
 tree-ensemble candidates this is the fraction of trees voting for the CKD class.
 **It is a confidence score, not a calibrated probability**: a score of 0.80 does
 not mean that 80% of patients scoring 0.80 have CKD.
 
-This project measures that gap rather than hiding or removing it. The decision
-was deliberate and is recorded here so it can be challenged:
+This metrics file predates calibration, or calibration was not stored with the
+bundle. The decision was deliberate and is recorded here so it can be challenged:
 
 - Wrapping the selected model in `CalibratedClassifierCV` would change the saved
   model, and with it the headline recall, which is gated at
@@ -88,6 +90,88 @@ and qualifies it as LOW / MODERATE / HIGH via `config.RISK_BAND_BOUNDS`, where
 MODERATE means "near the decision boundary, on either side" -- the case where the
 verdict would have flipped on a small change in one answer.
 """
+
+
+def _reliability_rows(rows) -> list[str]:
+    table = [
+        "| bin | n | observed CKD rate | mean predicted |",
+        "|---|---|---|---|",
+    ]
+    for row in rows:
+        table.append(
+            f"| {row['bin_low']:.2f}-{row['bin_high']:.2f} | {row['n']} | "
+            f"{row['observed']:.3f} | {row['predicted']:.3f} |"
+        )
+    return table
+
+
+def calibration_section(metrics: dict) -> str:
+    """Measured calibration narrative, or the honest fallback when absent."""
+    report = metrics.get("calibration")
+    if not report:
+        return CALIBRATION_NOTE_UNCALIBRATED
+
+    raw = report.get("raw", {})
+    calibrated = report.get("calibrated", {})
+    method = report.get("method", "unknown")
+    selected_by = report.get("selected_by", "unspecified")
+    n_changes = report.get("decision_changes")
+    threshold = report.get("calibrated_threshold_for_raw_0_5")
+
+    lines = [
+        "The reported `p_ckd` is a **post-hoc calibrated probability**, not the "
+        "model's raw score. A "
+        f"`{method}` calibrator is fitted on out-of-fold predictions from the "
+        "training split and stored beside the model. The decision rule is "
+        "unchanged (`model.predict`), so the accuracy and recall above still "
+        "describe the verdicts shown.",
+        "",
+        f"Method selection compared candidates by cross-validated Brier score and "
+        f"took the simplest method within one standard error of the best "
+        f"(`{selected_by}`). On the held-out test set:",
+        "",
+        "| Score | Brier | ECE | Log loss |",
+        "|---|---|---|---|",
+    ]
+    for label, summary in (("raw", raw), ("calibrated", calibrated)):
+        lines.append(
+            f"| {label} | {summary.get('brier', float('nan')):.4f} | "
+            f"{summary.get('ece', float('nan')):.4f} | "
+            f"{summary.get('log_loss', float('nan')):.4f} |"
+        )
+    lines.append("")
+    if n_changes is not None:
+        lines.append(
+            f"Calibration changed {n_changes} decision(s) at the 0.5 threshold. "
+            + (
+                f"Raw 0.5 maps to calibrated {threshold:.4f}; the LOW / MODERATE / "
+                "HIGH bands are applied to the calibrated score."
+                if threshold is not None
+                else ""
+            )
+        )
+        lines.append("")
+
+    raw_rows = raw.get("reliability") or []
+    calibrated_rows = calibrated.get("reliability") or []
+    if raw_rows:
+        lines.append("Raw-score reliability (5 bins):")
+        lines.append("")
+        lines.extend(_reliability_rows(raw_rows))
+        lines.append("")
+    if calibrated_rows:
+        lines.append("Calibrated-score reliability (5 bins):")
+        lines.append("")
+        lines.extend(_reliability_rows(calibrated_rows))
+        lines.append("")
+
+    lines.append(
+        "Calibration is fitted on UCI data and does not transfer automatically "
+        "to another population or care setting. A 5-bin table is reported rather "
+        "than a fine-grained curve because the test set is small; bin counts are "
+        "shown so sampling noise is visible."
+    )
+    return "\n".join(lines)
 
 THRESHOLD_NOTE = """\
 The table below is **reported, not used for selection.** It is measured on the
@@ -309,7 +393,7 @@ cannot support.
 
 ## Probability calibration
 
-{CALIBRATION_NOTE}
+{calibration_section(metrics)}
 ## Decision threshold
 
 {THRESHOLD_NOTE}
@@ -332,8 +416,9 @@ python -m src.agent.chatbot --show-fsm    # the dialogue automaton
 The failure mode that matters here is a false negative presented with
 confidence: a patient told "LOWER RISK" who has CKD, and who therefore does not
 seek a test. The design responses are the recall-weighted tuning above, the
-explicit non-diagnostic disclaimer on every result, the uncalibrated-score
-caveat, the MODERATE band that says outright when a result is too close to the
+explicit non-diagnostic disclaimer on every result, the calibration section that
+states what the score is and where it was fitted, the MODERATE band that says
+outright when a result is too close to the
 boundary to rely on, and the reporting of imputed fields so a result built from
 population medians is not mistaken for one built from the patient.
 

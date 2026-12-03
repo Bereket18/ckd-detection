@@ -38,6 +38,7 @@ flowchart LR
 
 **Duration:** 2–3 weeks.
 **Objective:** make it impossible to obtain a risk band from insufficient evidence, and make the score's meaning explicit.
+**Implementation status (2026-12-03):** evidence policy (1.1), API contract tests (1.2) and post-hoc calibration (1.3) are implemented and covered by the suite. Clinical sign-off on the core panel, probability display and calibration policy remains outstanding, so Phase 0 is not closed.
 
 ### Features
 - Minimum-evidence guard and abstention (Feature 1.1).
@@ -57,7 +58,7 @@ flowchart LR
 
 ### Dependencies
 - Clinical reviewer available for the core-panel decision.
-- Current suite (278 tests) green.
+- Current suite (294 tests) green.
 
 ### Risks
 | Risk | Mitigation |
@@ -76,7 +77,7 @@ flowchart LR
 ### Testing
 - Unit: policy thresholds, boundary rows, imputation counting.
 - API: all endpoints, validation, abstention, batch.
-- Regression: existing 278 tests.
+- Regression: existing 294 tests.
 - Manual: CLI with all-unknown answers; verify refusal.
 
 ### Documentation

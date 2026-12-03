@@ -304,6 +304,10 @@ def save_metrics(model_name, results, path, provenance: dict | None = None):
         "threshold_sweep": results.get("threshold_sweep", []),
         "n_test": results.get("n_test"),
     }
+    # Calibration is optional: a metrics file from a pre-calibration run simply
+    # has no entry, and the model card says so rather than inventing one.
+    if results.get("calibration") is not None:
+        payload["calibration"] = results["calibration"]
     if provenance:
         payload["provenance"] = provenance
     path.parent.mkdir(parents=True, exist_ok=True)

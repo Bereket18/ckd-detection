@@ -40,7 +40,7 @@ from src.data.datasets import (  # noqa: E402
 )
 from src.data.preprocess import encoded_feature_frame  # noqa: E402
 from src.explain.shap_utils import explain_prediction  # noqa: E402
-from src.models import tabular_model  # noqa: E402
+from src.models import calibration, tabular_model  # noqa: E402
 from src.services.evidence_policy import (  # noqa: E402
     EvidencePolicy,
     STATUS_INSUFFICIENT,
@@ -51,7 +51,9 @@ from src.services.evidence_policy import (  # noqa: E402
 
 # Columns this script appends. Named as a constant so the tests and the README
 # cannot describe a set of columns the code does not actually produce.
-OUTPUT_COLUMNS = ("status", "prediction", "p_ckd", "risk_band", "n_imputed")
+OUTPUT_COLUMNS = (
+    "status", "prediction", "p_ckd", "score_kind", "risk_band", "n_imputed",
+)
 
 
 def parse_args(argv=None):
@@ -95,12 +97,14 @@ def parse_args(argv=None):
 
 def load_bundle(suffix: str):
     """
-    Load the (model, preprocessor, paths) triple for one bundle, or None if it is
+    Load the (model, preprocessor, calibrator, paths) bundle, or None if it is
     incomplete.
 
-    Both files are required and are checked together: a model without its
-    matching preprocessor cannot transform input, and using a mismatched one
-    would produce numbers that look fine and mean nothing.
+    Model and preprocessor are required and are checked together: a model without
+    its matching preprocessor cannot transform input, and using a mismatched one
+    would produce numbers that look fine and mean nothing. The calibrator is
+    optional -- a bundle without one still scores, and the output says
+    `score_kind=uncalibrated`.
     """
     paths = config.artifact_paths(suffix)
     for key in ("model", "preprocessor"):
@@ -112,7 +116,13 @@ def load_bundle(suffix: str):
                 + " first."
             )
             return None
-    return joblib.load(paths["model"]), joblib.load(paths["preprocessor"]), paths
+    calibrator = calibration.load_calibrator(paths["calibrator"])
+    return (
+        joblib.load(paths["model"]),
+        joblib.load(paths["preprocessor"]),
+        calibrator,
+        paths,
+    )
 
 
 def read_input(input_path, dataset_name):
@@ -140,7 +150,7 @@ def read_input(input_path, dataset_name):
 
 
 def score(df: pd.DataFrame, model, preprocessor, explain=False, top_n=3,
-          background=None) -> pd.DataFrame:
+          background=None, calibrator=None) -> pd.DataFrame:
     """
     Append the prediction columns to `df` and return a new frame.
 
@@ -151,10 +161,12 @@ def score(df: pd.DataFrame, model, preprocessor, explain=False, top_n=3,
     HIGH band is capped at MODERATE. The verdict itself is still model.predict(),
     so the reported accuracy and recall describe what is shown for `ok` rows.
 
-    p_ckd is the model's raw confidence for the CKD class -- an uncalibrated
-    score, not a calibrated probability (see MODEL_CARD.md for the measured
-    Brier score) -- and risk_band qualifies it via config.RISK_BAND_BOUNDS, the
-    same function the agent calls.
+    p_ckd is the model's score for the CKD class. When a fitted calibrator is
+    supplied it is a post-hoc calibrated probability and `score_kind` says so;
+    otherwise it is the raw vote fraction (tree ensembles) and `score_kind` is
+    `uncalibrated`. risk_band qualifies the same score via
+    config.RISK_BAND_BOUNDS, the same function the agent calls. The verdict
+    remains model.predict(), so the measured accuracy and recall are unchanged.
 
     n_imputed is the count of this row's feature cells that had no usable value
     and were filled by the imputer. It is not optional bookkeeping: on a
@@ -173,8 +185,14 @@ def score(df: pd.DataFrame, model, preprocessor, explain=False, top_n=3,
     statuses = [decision.status for decision in decisions]
     predictions_out = [None] * len(df)
     probabilities_out = [None] * len(df)
+    score_kinds_out = [None] * len(df)
     bands_out = [None] * len(df)
     drivers_out = [None] * len(df) if explain else None
+    score_kind = (
+        "calibrated"
+        if calibrator is not None and calibrator.is_calibrated
+        else "uncalibrated"
+    )
 
     eligible = [
         index for index, decision in enumerate(decisions)
@@ -186,11 +204,17 @@ def score(df: pd.DataFrame, model, preprocessor, explain=False, top_n=3,
         raw_probabilities = model.predict_proba(features)[:, 1]
 
         for offset, position in enumerate(eligible):
-            probability = float(raw_probabilities[offset])
+            raw_probability = float(raw_probabilities[offset])
+            probability = (
+                calibrator.transform_one(raw_probability)
+                if calibrator is not None
+                else raw_probability
+            )
             predictions_out[position] = (
                 "ckd" if int(raw_predictions[offset]) == 1 else "notckd"
             )
             probabilities_out[position] = round(probability, 4)
+            score_kinds_out[position] = score_kind
             bands_out[position] = cap_risk_band(
                 tabular_model.risk_band(probability), decisions[position]
             )
@@ -210,6 +234,7 @@ def score(df: pd.DataFrame, model, preprocessor, explain=False, top_n=3,
     out["status"] = statuses
     out["prediction"] = predictions_out
     out["p_ckd"] = probabilities_out
+    out["score_kind"] = score_kinds_out
     out["risk_band"] = bands_out
     # .to_numpy() so the count aligns positionally: encoded carries df's index,
     # but assigning a Series would realign on it, which silently produces NaN if
@@ -228,6 +253,12 @@ def print_summary(scored: pd.DataFrame, n_features: int) -> None:
     low = int(statuses.get("low_evidence", 0))
 
     print(f"\nScored {len(scored)} rows on {n_features} features.")
+    if "score_kind" in scored.columns:
+        kinds = set(scored["score_kind"].dropna())
+        if kinds == {"calibrated"}:
+            print("  CKD score:        calibrated probability (see MODEL_CARD.md)")
+        elif kinds == {"uncalibrated"}:
+            print("  CKD score:        uncalibrated model score")
     print(f"  predicted ckd:    {int(counts.get('ckd', 0))}")
     print(f"  predicted notckd: {int(counts.get('notckd', 0))}")
     if insufficient:
@@ -322,7 +353,7 @@ def main(argv=None):
     bundle = load_bundle(args.model_suffix)
     if bundle is None:
         return None
-    model, preprocessor, paths = bundle
+    model, preprocessor, calibrator, paths = bundle
 
     try:
         df, coverage = read_input(args.input, args.dataset)
@@ -361,6 +392,7 @@ def main(argv=None):
     scored = score(
         df, model, preprocessor,
         explain=args.explain, top_n=args.top_n, background=background,
+        calibrator=calibrator,
     )
     print_summary(scored, len(feature_columns))
 
@@ -377,8 +409,9 @@ def main(argv=None):
         print(f"\nWrote {len(scored)} scored rows to {output_path}")
     else:
         print("\nNo --output given; here are the first rows:\n")
-        columns = [c for c in ("status", "prediction", "p_ckd", "risk_band",
-                               "n_imputed", "top_drivers") if c in scored.columns]
+        columns = [c for c in ("status", "prediction", "p_ckd", "score_kind",
+                               "risk_band", "n_imputed", "top_drivers")
+                   if c in scored.columns]
         print(scored[columns].head(10).to_string())
 
     return scored
