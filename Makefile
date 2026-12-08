@@ -14,7 +14,7 @@ else
     PYTEST = ./venv/bin/pytest
 endif
 
-.PHONY: setup setup-advanced test run-agent train
+.PHONY: setup setup-advanced test run-agent train bootstrap verify
 
 setup:
 	$(SYS_PYTHON) -m venv venv
@@ -29,6 +29,13 @@ test:
 
 train:
 	$(PYTHON) scripts/train_baseline.py
+
+# Clean-checkout path: train if needed, verify the manifest, smoke-test serving.
+bootstrap:
+	$(PYTHON) scripts/bootstrap_artifacts.py
+
+verify:
+	$(PYTHON) scripts/verify_bundle.py
 
 run-agent:
 	$(PYTHON) -m src.agent.chatbot

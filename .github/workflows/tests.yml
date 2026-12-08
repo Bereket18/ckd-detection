@@ -47,3 +47,14 @@ jobs:
       # image directory under tmp_path, so it does not need them.
       - name: Run tests
         run: pytest -v
+
+      # The suite trains its own throwaway models, but until this step nothing
+      # checked that the documented saved_models/ path can actually be built and
+      # served on a clean checkout (TD-06/TD-07). Bootstrap trains the real
+      # bundle, verifies every hash against its manifest, and scores one row
+      # through ClinicalPredictionService. verify_bundle.py is run explicitly so
+      # the release verifier is exercised too, not only the bootstrap wrapper.
+      - name: Bootstrap and verify a servable bundle
+        run: |
+          python scripts/bootstrap_artifacts.py
+          python scripts/verify_bundle.py
