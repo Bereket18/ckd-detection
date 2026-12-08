@@ -193,11 +193,18 @@
 - **Effort:** M–L.
 - **Blocking:** real patient use.
 
-### TD-25 — No license/security CI checks
+### TD-25 - No license/security CI checks
 - **Evidence (VERIFIED):** `tests.yml` runs pytest only; no dependency scan, secret scan, container scan, or license check. `License.txt` exists; README says MIT.
 - **Impact:** Supply-chain and licensing issues can enter unnoticed.
 - **Fix:** Add dependency/secret scanning and a license check; keep the existing test job.
 - **Effort:** S.
+
+### TD-26 - GitLab CI is quota-blocked, so the mirror is not independently tested
+- **Evidence (VERIFIED, 2026-12-08):** GitLab pipelines #14 and #15 failed with `ci_quota_exceeded` before a runner started; job traces are empty. The mirror push itself succeeds and `main` is at the same commit on both remotes.
+- **Impact:** The GitLab pipeline is configured to run the suite plus the bootstrap/verify steps but has not executed them. Only GitHub Actions has validated this code, so a GitLab-specific failure would be invisible.
+- **Fix:** Renew the account's CI minutes or attach a self-hosted runner, then re-run a pipeline on `main`. Do not claim GitLab CI validation until a pipeline succeeds.
+- **Effort:** S (configuration/account, not code).
+- **Blocking:** the claim that both platforms are continuously validated.
 
 ---
 
