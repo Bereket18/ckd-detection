@@ -25,7 +25,7 @@ import config
 from scripts import train_baseline
 from src.data import datasets
 from src.data.datasets import DatasetSpec
-from src.models import tabular_model
+from src.models import artifact_manifest, tabular_model
 from src.models.tabular_model import load_metrics, load_metrics_history
 
 SUFFIX = "pytest_tmp"
@@ -82,6 +82,7 @@ def clean_artifacts():
     def remove():
         for path in config.artifact_paths(SUFFIX).values():
             path.unlink(missing_ok=True)
+        config.manifest_path(SUFFIX).unlink(missing_ok=True)
     remove()
     yield
     remove()
@@ -213,6 +214,17 @@ def test_combining_datasets_trains_on_shared_features_and_saves_a_whole_bundle(
     preprocessor = joblib.load(paths["preprocessor"])
     assert list(background.columns) == preprocessor.feature_columns == \
         metrics["provenance"]["feature_columns"]
+
+    # A saved bundle is only identifiable if the manifest describes exactly the
+    # files beside it, including the calibrator and both data sources.
+    manifest_file = config.manifest_path(SUFFIX)
+    assert manifest_file.exists()
+    manifest = artifact_manifest.load_manifest(manifest_file)
+    assert manifest["training"]["datasets"] == ["uci", "clinic"]
+    assert manifest["schema"]["features"] == preprocessor.feature_columns
+    assert "calibrator" in manifest["artifacts"]
+    report = artifact_manifest.verify_bundle(SUFFIX, allow_code_drift=True)
+    assert report.ok, report.summary()
 
     # One line of valid JSONL, carrying the same provenance as the metrics file.
     logged = load_metrics_history(isolated_history)
