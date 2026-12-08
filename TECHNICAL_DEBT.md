@@ -1,6 +1,6 @@
 # TECHNICAL DEBT — EthioCKD-Agent
 
-**As of:** 2026-12-03
+**As of:** 2026-12-08
 **Status:** current-state register. Items marked HISTORICAL are retained for context; they are not open work unless re-opened deliberately.
 
 **Severity:** Critical (patient harm / data loss / security), High (blocks credible use), Medium (slows delivery or erodes trust), Low (hygiene).
@@ -66,17 +66,17 @@
 - **Blocking:** safe API changes.
 
 ### TD-06 — Clean checkout cannot serve the API
-- **Evidence (VERIFIED):** `saved_models/*` is gitignored; `ClinicalPredictionService.from_artifacts` requires model, preprocessor, and SHAP background. A fresh clone has none.
-- **Impact:** Reproducibility gap; onboarding requires a training run; CI does not validate the serving path.
-- **Fix:** Add a documented bootstrap (`make artifacts` / `scripts/bootstrap_demo.py`) that trains and verifies; or publish a checksummed model bundle as a release asset with a manifest.
-- **Effort:** M.
+- **Evidence (VERIFIED, historical):** `saved_models/*` was gitignored; `ClinicalPredictionService.from_artifacts` requires model, preprocessor, and SHAP background. A fresh clone had none, and CI never exercised the documented serving path.
+- **Status (2026-12-08): RESOLVED.** `scripts/bootstrap_artifacts.py` is the documented clean-checkout path: it trains when no verified bundle exists, verifies the manifest, and smoke-tests `ClinicalPredictionService` by scoring one complete UCI row. `make bootstrap` wraps it. GitHub Actions and GitLab CI both run the bootstrap plus `scripts/verify_bundle.py` after the test suite, so the serving path is executed on every push.
+- **Remaining:** publishing a checksummed bundle as a release asset is not done; the bundle is regenerated per checkout.
+- **Effort:** S (implementation done; release packaging separate).
 - **Blocking:** reproducible demos, deployment.
 
 ### TD-07 — No model bundle manifest or registry
-- **Evidence (VERIFIED):** `/model` exposes SHA-256 prefixes, but there is no file tying the code commit, data hash, feature schema, metrics, and artifact hashes together. `metrics_history.jsonl` is append-only but not a release record.
-- **Impact:** Manual rollback, ambiguous provenance, model-card drift.
-- **Fix:** Bundle manifest + `verify_bundle.py` + promotion checklist; record code commit, data hash, metrics hash, artifact hashes, training command.
-- **Effort:** M.
+- **Evidence (VERIFIED, historical):** `/model` exposed SHA-256 prefixes, but no file tied the code commit, data hash, feature schema, metrics, and artifact hashes together. `metrics_history.jsonl` was append-only but not a release record.
+- **Status (2026-12-08): implementation FIXED.** `src/models/artifact_manifest.py` writes `saved_models/manifest.json` (or a suffixed manifest) recording code commit/branch/dirty state, training command, dataset hashes, feature schema hash, artifact hashes including the calibrator, metric summary and environment. `scripts/verify_bundle.py` recomputes hashes, checks the preprocessor/model schema and metrics consistency, and fails on code drift by default. `docs/ARTIFACT_PROMOTION.md` is the promotion checklist and `docs/adr/0003-artifact-manifest.md` records the decision.
+- **Remaining:** the manifest is local and unsigned; there is no hosted registry, release-asset publication, or signature. Rollback is manual.
+- **Effort:** S (local manifest done; registry/signing separate).
 - **Blocking:** auditable releases.
 
 ### TD-08 — Imaging result is not a CKD result, and the epoch count drifted
@@ -236,9 +236,10 @@ flowchart LR
     E --> M["TD-08/09/10 research claims"]
 ```
 
-**Do first:** TD-01, TD-05, TD-04 are implemented; TD-06 (clean-checkout
-bootstrap) and TD-07 (bundle manifest) are next.
-**Do before any deployment:** TD-02, TD-06, TD-07, TD-13, TD-24.
+**Do first:** TD-01, TD-04, TD-05, TD-06 and TD-07 are implemented; the next
+workstream is the federated contract/coordinator.
+**Do before any deployment:** TD-02, TD-13, TD-24; TD-06 and TD-07 now have
+working implementations but still need release packaging and signing.
 **Do before any clinical claim:** TD-03, TD-11, TD-12.
 **Do before any multimodal claim:** TD-08, TD-09, TD-10.
 
@@ -257,4 +258,4 @@ Some debt is better deleted than fixed:
 
 ## 8. Evidence and maintenance
 
-This register is based on the audit dated 2026-11-28 and updated 2026-12-03. Re-verify any item before relying on it. The current test baseline is **294 passed, 3 warnings**. The API contract suite exists (`tests/test_api_contract.py`) and covers the abstention and calibration-marking paths; `tests/test_calibration.py` covers calibrator selection, monotonicity and reliability metrics. Update this file when an item is fixed, and link the commit or PR that fixed it.
+This register is based on the audit dated 2026-11-28 and updated 2026-12-08. Re-verify any item before relying on it. The current test baseline is **308 passed, 3 warnings**. The API contract suite exists (`tests/test_api_contract.py`) and covers the abstention and calibration-marking paths; `tests/test_calibration.py` covers calibrator selection, monotonicity and reliability metrics. Update this file when an item is fixed, and link the commit or PR that fixed it.
