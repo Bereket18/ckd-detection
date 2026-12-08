@@ -84,6 +84,7 @@ src/
   models/
     tabular_model.py      candidates, tuning, evaluation, CIs, risk bands, persistence
     calibration.py        out-of-fold calibrator, one-SE method selection, ECE/reliability
+    artifact_manifest.py  bundle hashes, schema, data provenance, verification
     imaging_model.py      ResNet-18 transfer learning
     text_model.py         synthetic notes + TF-IDF
     fusion_model.py       multimodal network
@@ -97,9 +98,10 @@ src/
     chatbot.py            CLI implementation
   services/
     clinical_prediction.py framework-independent inference service
-scripts/                  train_baseline, predict, train_imaging, train_fusion,
-                          train_federated, prepare_data, make_model_card
-tests/                    294 pytest tests
+scripts/                  train_baseline, bootstrap_artifacts, verify_bundle, predict,
+                          train_imaging, train_fusion, train_federated, prepare_data,
+                          make_model_card
+tests/                    308 pytest tests
 saved_models/             local model bundle + metrics (gitignored, present)
 data/raw/uci_ckd.csv      committed public dataset (400 rows)
 data/raw/kidney_ct*/      local Kaggle images (gitignored)
@@ -128,16 +130,17 @@ sequenceDiagram
     C->>R: POST /predict (JSON, 24 nullable fields)
     R->>R: Pydantic bounds/enums validation
     R->>D: resolve singleton service
-    D-->>R: loaded model + preprocessor + background
+    D-->>R: model + preprocessor + background (+ optional calibrator)
     R->>S: predict_one(payload)
     S->>S: _canonical_frame → require all 24 columns
     S->>P: encoded_feature_frame → transform
     P-->>S: scaled 24-feature row, imputed-field list
     S->>M: predict + predict_proba
-    M-->>S: class + tree-vote fraction
+    M-->>S: class + raw score
+    S->>S: apply calibrator (optional) → displayed score + score_kind
     S->>E: explain row (top 3)
     E-->>S: signed SHAP impacts
-    S-->>R: prediction, score, band, imputed fields, drivers, metadata
+    S-->>R: prediction, score, score_kind, band, evidence, drivers, metadata
     R-->>C: PredictionResponse + disclaimer
 ```
 
@@ -410,15 +413,21 @@ flowchart LR
 | `data/raw/kidney_ct_flat/` | duplicate download, gitignored | disk inspection |
 | `saved_models/tabular_model.joblib` | present, 120 KB, gitignored | file inspection |
 | `saved_models/tabular_preprocessor.joblib` | present, gitignored | file inspection |
+| `saved_models/tabular_calibrator.joblib` | present, sigmoid, gitignored | file inspection |
 | `saved_models/shap_background.joblib` | present, gitignored | file inspection |
 | `saved_models/imaging_model.pt` | present, 44.8 MB, gitignored | file inspection |
 | `saved_models/fusion_model.pt` | present, gitignored | file inspection |
 | `saved_models/tabular_metrics.json` | present, gitignored | reproduced exactly |
+| `saved_models/manifest.json` | present, gitignored | verified by `scripts/verify_bundle.py` |
 | `saved_models/metrics_history.jsonl` | present, gitignored | inspected |
 | Ethiopian data | **absent** | registry placeholder only |
 | Real clinical notes | **absent** | synthetic generation only |
 
-The API cannot start on a clean checkout until `scripts/train_baseline.py` is run. This is a reproducibility gap, not a bug in the loader.
+A clean checkout can now build and prove the serving path with
+`python scripts/bootstrap_artifacts.py`, which trains if needed, verifies the
+manifest, and smoke-tests `ClinicalPredictionService`. `scripts/verify_bundle.py`
+recomputes every recorded hash and exits non-zero on drift. The manifest is still
+local and unsigned; it is not a substitute for a published, signed release.
 
 ---
 
@@ -477,4 +486,4 @@ git ls-files
 git status --short
 ```
 
-**Last verified:** 2026-12-03, `294 passed, 3 warnings`.
+**Last verified:** 2026-12-08, `308 passed, 3 warnings`.

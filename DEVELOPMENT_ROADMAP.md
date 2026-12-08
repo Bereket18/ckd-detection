@@ -58,7 +58,7 @@ flowchart LR
 
 ### Dependencies
 - Clinical reviewer available for the core-panel decision.
-- Current suite (294 tests) green.
+- Current suite (308 tests) green.
 
 ### Risks
 | Risk | Mitigation |
@@ -77,7 +77,7 @@ flowchart LR
 ### Testing
 - Unit: policy thresholds, boundary rows, imputation counting.
 - API: all endpoints, validation, abstention, batch.
-- Regression: existing 294 tests.
+- Regression: existing 308 tests.
 - Manual: CLI with all-unknown answers; verify refusal.
 
 ### Documentation
@@ -97,6 +97,10 @@ A reviewer can run the API, submit an empty form, and receive an explicit refusa
 
 **Duration:** 3–5 weeks.
 **Objective:** a clean checkout can build the artifacts, verify them, and run the service in a reproducible container.
+**Implementation status (2026-12-08):** the local reproducibility gate is done —
+`scripts/bootstrap_artifacts.py`, `scripts/verify_bundle.py`, the per-bundle
+manifest, tamper tests, and clean-checkout CI on GitHub and GitLab. The
+container, readiness probe, logs/metrics, and privacy foundation are still open.
 
 ### Features
 - Model bundle manifest and reproducibility gate (Feature 1.5).
@@ -105,9 +109,9 @@ A reviewer can run the API, submit an empty form, and receive an explicit refusa
 - Structured logs, request IDs, `/metrics`, readiness.
 
 ### Engineering tasks
-1. Define `bundle/manifest.json`: code commit, data hash, feature schema, metrics hash, artifact hashes, training command, seed, creation time.
-2. Add `scripts/verify_bundle.py` and `scripts/bootstrap_demo.py`.
-3. Add a CI job that rebuilds from `data/raw/uci_ckd.csv` and compares metrics within a tolerance.
+1. Define `saved_models/manifest.json`: code commit, data hash, feature schema, metrics hash, artifact hashes, training command, seed, creation time.
+2. Add `scripts/verify_bundle.py` and `scripts/bootstrap_artifacts.py`.
+3. Add a CI job that rebuilds from `data/raw/uci_ckd.csv`, verifies the manifest, and smoke-tests serving.
 4. Add a Dockerfile (CPU only), Compose file, and Caddy/Nginx config with TLS/security headers.
 5. Split liveness and readiness; readiness probes a tiny inference + SHAP call.
 6. Add JSON logs without payloads and `X-Request-ID`.
@@ -129,7 +133,7 @@ A reviewer can run the API, submit an empty form, and receive an explicit refusa
 
 ### Acceptance criteria
 - `docker compose up` serves `/health` and `/predict`.
-- A clean checkout can run `bootstrap_demo` and then the API without manual steps.
+- A clean checkout can run `bootstrap_artifacts` and then the API without manual steps.
 - The bundle verifier detects a corrupted artifact.
 - Logs contain request IDs but no patient values.
 - Readiness fails when the model is missing.

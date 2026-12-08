@@ -13,6 +13,10 @@ test:
     - pip install -r requirements-advanced.txt --extra-index-url https://download.pytorch.org/whl/cpu
   script:
     - pytest -v
+    # Clean-checkout serving path: train, verify the manifest, smoke-test API
+    # service loading. Both platforms must execute the documented bootstrap.
+    - python scripts/bootstrap_artifacts.py
+    - python scripts/verify_bundle.py
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH

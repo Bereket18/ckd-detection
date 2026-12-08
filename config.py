@@ -53,6 +53,18 @@ FUSION_MODEL_PATH = SAVED_MODELS_DIR / "fusion_model.pt"
 MODEL_CARD_PATH = ROOT_DIR / "MODEL_CARD.md"
 
 
+def manifest_path(suffix: str = "") -> Path:
+    """
+    The manifest that identifies one trained bundle.
+
+    Kept separate from artifact_paths() on purpose: the service hashes every
+    file it loads from that mapping, and a manifest that hashed itself would be
+    circular. The manifest records the hashes of the artifacts instead.
+    """
+    tag = f"_{suffix}" if suffix else ""
+    return SAVED_MODELS_DIR / f"manifest{tag}.json"
+
+
 def artifact_paths(suffix: str = "") -> dict:
     """
     The files that together make up one trained tabular bundle.

@@ -90,7 +90,8 @@ The FastAPI backend and the CLI agent are on `main`. The legacy React frontend w
 Classical ML baseline (logistic regression / random forest / XGBoost candidates) over the 24-feature UCI CKD dataset. Train/test split and preprocessing are strictly leak-free — the `TabularPreprocessor` is fit on training data only and the learned transforms are saved alongside the model so training and inference cannot drift.
 
 ```bash
-python scripts/train_baseline.py    # trains, evaluates, saves model + metrics
+python scripts/bootstrap_artifacts.py  # train, verify the bundle, smoke-test serving
+python scripts/train_baseline.py       # training entry point (bootstrap calls this)
 python scripts/train_baseline.py --list-datasets
 python scripts/train_baseline.py --dataset uci,ethiopian --out-suffix combined
 ```
@@ -227,13 +228,13 @@ cd ckd-detection
 
 # Core setup (data + classical ML + agent)
 make setup                          # creates venv, installs requirements.txt
-python scripts/train_baseline.py    # trains the model, saves preprocessor + metrics
+python scripts/bootstrap_artifacts.py  # trains, verifies hashes, smoke-tests serving
 python -m src.agent.chatbot         # run a consultation
 
 # Heavier dependencies (imaging, federated learning, SHAP)
 make setup-advanced
 
-# Test suite (294 tests)
+# Test suite (308 tests)
 make test
 ```
 
@@ -258,12 +259,21 @@ It appends `status`, `prediction`, `p_ckd`, `score_kind`, `risk_band`, and
 calibrated probability (`calibrated`) or the model's raw score from a bundle
 with no calibrator (`uncalibrated`). `n_imputed` is not bookkeeping: a nearly
 empty row otherwise gets a confident-looking score with nothing to signal how
-little of it came from
-the patient. Rows with at least half their features imputed are marked
-`low_evidence` and their HIGH band is capped at MODERATE. Rows missing a core
-field receive no prediction and no band. An entirely **absent** column is
-refused rather than imputed, for the same reason `--features all` is refused
-across mismatched schemas.
+little of it came from the patient. Rows with at least half their features
+imputed are marked `low_evidence` and their HIGH band is capped at MODERATE.
+Rows missing a core field receive no prediction and no band. An entirely
+**absent** column is refused rather than imputed, for the same reason
+`--features all` is refused across mismatched schemas.
+
+### Reproducible artifacts
+
+`saved_models/` is gitignored, so every checkout regenerates the bundle. Training
+now writes `saved_models/manifest.json` beside it, recording the git commit, the
+training command, the source-data hashes, the feature schema, and the SHA-256 of
+every artifact including the calibrator. `scripts/verify_bundle.py` recomputes
+those hashes and reloads the preprocessor and model to check the schema. See
+[docs/ARTIFACT_PROMOTION.md](docs/ARTIFACT_PROMOTION.md) before quoting a bundle
+outside the local machine.
 
 ### FastAPI backend
 
@@ -295,6 +305,8 @@ src/
   models/
     tabular_model.py         # baseline: candidate comparison, tuning, evaluation, Wilson CIs,
                              #   risk bands, Brier score, threshold sweep
+    calibration.py           # out-of-fold calibrator, one-SE selection, ECE/reliability
+    artifact_manifest.py     # bundle identity: hashes, schema, data, git commit, verify
     imaging_model.py         # ResNet-18 transfer learning
     text_model.py            # synthetic clinical notes + TF-IDF
     fusion_model.py          # multimodal fusion (tabular MLP + imaging encoder + text encoder)
@@ -315,14 +327,16 @@ api/                         # FastAPI application
     health.py · model.py · assessment.py
 docs/archive/frontend-v1/    # HISTORICAL: removed frontend specifications
 scripts/
-  train_baseline.py          # trains, evaluates, gates on recall, saves metrics + provenance
+  train_baseline.py          # trains, evaluates, gates on recall, saves metrics + manifest
+  bootstrap_artifacts.py     # clean-checkout train + verify + serving smoke test
+  verify_bundle.py           # recompute manifest hashes; non-zero exit on mismatch
   predict.py                 # batch scoring: score a CSV, and evaluate it if it has labels
   make_model_card.py         # regenerates MODEL_CARD.md from the metrics file (--check in CI)
   ...                        # one entry point per remaining training/data task
 notebooks/                   # executed EDA (missingness, class balance, distributions)
-tests/                       # pytest — 294 tests across every module
+tests/                       # pytest — 308 tests across every module
 MODEL_CARD.md                # generated: intended use, measured performance, limitations
-saved_models/                # trained models + measured metrics (regenerable, not committed)
+saved_models/                # trained models, metrics, manifest (regenerable, not committed)
 data/
   raw/uci_ckd.csv            # UCI CKD dataset (committed, CC BY 4.0)
   README.md                  # data sourcing, licensing, how to add a dataset
@@ -374,6 +388,8 @@ Every number in this repository is from an actual executed run. Results are labe
 | [FRONTEND_REMOVAL_REPORT.md](FRONTEND_REMOVAL_REPORT.md) | Frontend removal scope and evidence |
 | [docs/adr/0001-evidence-policy.md](docs/adr/0001-evidence-policy.md) | ADR: minimum-evidence policy, core panel, abstention |
 | [docs/adr/0002-probability-calibration.md](docs/adr/0002-probability-calibration.md) | ADR: post-hoc calibration, one-SE method selection, `score_kind` |
+| [docs/adr/0003-artifact-manifest.md](docs/adr/0003-artifact-manifest.md) | ADR: bundle manifest, verification rules, clean-checkout bootstrap |
+| [docs/ARTIFACT_PROMOTION.md](docs/ARTIFACT_PROMOTION.md) | Checklist for promoting and verifying a bundle |
 | [docs/archive/frontend-v1/](docs/archive/frontend-v1/README.md) | HISTORICAL: removed frontend specifications |
 | [data/README.md](data/README.md) | Data sourcing, licensing, ingestion walkthrough |
 | [REPOSITORY_GOVERNANCE.md](REPOSITORY_GOVERNANCE.md) | Development conventions |

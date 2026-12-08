@@ -137,6 +137,7 @@ Use the template in `.github/pull_request_template.md`. Fill in every section. T
 - Commit messages follow Conventional Commits
 - Documentation updated if any user-visible behaviour changed
 - No hardcoded metric numbers (all figures must come from `saved_models/tabular_metrics.json` or be measured at PR time with a method stated)
+- A changed training or artifact path leaves `scripts/verify_bundle.py` passing on a clean checkout; never edit a manifest by hand to silence a mismatch
 
 ### Draft PRs
 
@@ -184,7 +185,7 @@ Use the "Run workflow" button (workflow_dispatch) in the GitHub Actions UI. Neve
 
 - E2E tests (Playwright) — appropriate once a replacement frontend is deployed
 - Auth, rate-limit, and request-size tests — those features do not exist yet (TD-02)
-- Coverage reporting — the 294-test suite gives adequate signal without a coverage gate
+- Coverage reporting — the 308-test suite gives adequate signal without a coverage gate
 - Dependabot — manual quarterly dependency review preferred at this project scale
 
 ---
@@ -297,7 +298,9 @@ These rules exist because this project reports measured numbers that could influ
 
 5. **Confidence intervals are not decoration.** On 80 test rows, one misclassified patient moves accuracy by 1.25 points. A bare point estimate implies precision the sample cannot support. Every reported metric includes its Wilson 95% CI.
 
-6. **The calibration scope is always stated.** `p_ckd` comes from a post-hoc calibrator fitted on UCI training data, so it is a probability for that population — not for an Ethiopian or any other unvalidated population. The response carries `score_kind` (`calibrated` / `uncalibrated`), so an older bundle cannot imply a guarantee it does not have. The agent and model card state this every time the score is displayed.
+6. **A bundle is identified, not remembered.** Metrics and model card figures describe a specific set of artifact hashes, a data file and a source commit recorded in `saved_models/manifest.json`. Verify before quoting or promoting; a mismatch is information, not a file to overwrite. See `docs/ARTIFACT_PROMOTION.md`.
+
+7. **The calibration scope is always stated.** `p_ckd` comes from a post-hoc calibrator fitted on UCI training data, so it is a probability for that population — not for an Ethiopian or any other unvalidated population. The response carries `score_kind` (`calibrated` / `uncalibrated`), so an older bundle cannot imply a guarantee it does not have. The agent and model card state this every time the score is displayed.
 
 ---
 

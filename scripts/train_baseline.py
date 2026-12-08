@@ -25,6 +25,7 @@ asserted:
 """
 
 import argparse
+import shlex
 import sys
 from pathlib import Path
 
@@ -35,7 +36,7 @@ from src.data.datasets import (  # noqa: E402
     SchemaMismatchError, available_datasets, combine_datasets,
 )
 from src.data.preprocess import prepare_tabular  # noqa: E402
-from src.models import calibration, tabular_model  # noqa: E402
+from src.models import artifact_manifest, calibration, tabular_model  # noqa: E402
 
 
 def parse_args(argv=None):
@@ -341,11 +342,47 @@ def main(argv=None):
     # Sprints 4/5 compare themselves against this baseline; writing the
     # measured numbers here stops them from quoting a stale literal.
     tabular_model.save_metrics(best_name, results, paths["metrics"], provenance=provenance)
+
+    # The manifest is written last, after every file it hashes. It is what
+    # turns a directory of regenerated binaries into an identifiable bundle:
+    # without it, a clean checkout cannot tell whether the model it just built
+    # is the one the metrics and model card describe (TD-06/TD-07).
+    training_argv = [
+        "python", "scripts/train_baseline.py",
+        "--dataset", ",".join(names),
+        "--features", args.features,
+    ]
+    if args.out_suffix:
+        training_argv += ["--out-suffix", args.out_suffix]
+    if args.force:
+        training_argv.append("--force")
+
+    manifest = artifact_manifest.build_manifest(
+        paths,
+        datasets=names,
+        feature_columns=feature_columns,
+        metrics=tabular_model.load_metrics(paths["metrics"]),
+        training={
+            "argv": training_argv,
+            "command": shlex.join(training_argv),
+            "datasets": names,
+            "features_mode": args.features,
+            "seed": config.RANDOM_SEED,
+            "test_size": config.TEST_SIZE,
+            "n_train": int(len(X_train)),
+            "n_test": int(len(X_test)),
+        },
+    )
+    manifest_file = artifact_manifest.write_manifest(
+        manifest, config.manifest_path(args.out_suffix)
+    )
+
     print(f"Saved preprocessor to {paths['preprocessor']}")
     print(f"Saved final model ({best_name}) to {paths['model']}")
     print(f"Saved {calibrator.method} calibrator to {paths['calibrator']}")
     print(f"Saved SHAP background ({X_train.shape[0]} rows) to {paths['shap_background']}")
     print(f"Saved baseline metrics to {paths['metrics']}")
+    print(f"Saved bundle manifest to {manifest_file}")
     print(f"Appended run to {config.METRICS_HISTORY_PATH}")
 
     return best_name, comparison, results
