@@ -131,11 +131,15 @@
 - **Fix:** Read allowed origins from config/env; default to none; document per environment.
 - **Effort:** S.
 
-### TD-15 — Federated runner is machine-specific
+### TD-15 - Federated runner is machine-specific
 - **Evidence (VERIFIED):** `src/federated/server.py` hardcodes `C:\Temp` for Ray object spilling and `ray.init(num_cpus=2)`.
 - **Impact:** Fails or behaves differently on Linux/macOS; CI does not run federated training.
 - **Fix:** Use a temp directory from `tempfile`, make CPU count configurable, document resource requirements.
 - **Effort:** S.
+- **Related (2026-12-08):** the new update contract and coordinator
+  (`src/federated/contract.py`, `coordinator.py`) are portable and covered by
+  `tests/test_federated_coordinator.py`; they do not depend on Ray. The Flower
+  simulation above is unchanged and still machine-specific.
 
 ### TD-16 — Duplicate CT dataset copies
 - **Evidence (VERIFIED):** `data/raw/kidney_ct/` and `data/raw/kidney_ct_flat/` each contain ~12,446 images; both gitignored.
@@ -243,8 +247,9 @@ flowchart LR
     E --> M["TD-08/09/10 research claims"]
 ```
 
-**Do first:** TD-01, TD-04, TD-05, TD-06 and TD-07 are implemented; the next
-workstream is the federated contract/coordinator.
+**Do first:** TD-01, TD-04, TD-05, TD-06 and TD-07 are implemented, and the
+federated contract/coordinator prototype is in place; the next workstream is
+deployment safety.
 **Do before any deployment:** TD-02, TD-13, TD-24; TD-06 and TD-07 now have
 working implementations but still need release packaging and signing.
 **Do before any clinical claim:** TD-03, TD-11, TD-12.
@@ -265,4 +270,4 @@ Some debt is better deleted than fixed:
 
 ## 8. Evidence and maintenance
 
-This register is based on the audit dated 2026-11-28 and updated 2026-12-08. Re-verify any item before relying on it. The current test baseline is **308 passed, 3 warnings**. The API contract suite exists (`tests/test_api_contract.py`) and covers the abstention and calibration-marking paths; `tests/test_calibration.py` covers calibrator selection, monotonicity and reliability metrics. Update this file when an item is fixed, and link the commit or PR that fixed it.
+This register is based on the audit dated 2026-11-28 and updated 2026-12-08. Re-verify any item before relying on it. The current test baseline is **329 passed, 3 warnings**. The API contract suite exists (`tests/test_api_contract.py`) and covers the abstention and calibration-marking paths; `tests/test_calibration.py` covers calibrator selection, monotonicity and reliability metrics. Update this file when an item is fixed, and link the commit or PR that fixed it.
