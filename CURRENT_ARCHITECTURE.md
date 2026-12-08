@@ -93,6 +93,8 @@ src/
   federated/
     client.py             Flower client + partitioning
     server.py             FedAvg simulation + participation accounting
+    contract.py           versioned hospital-update and aggregate models
+    coordinator.py        quorum coordinator + HTTP adapter (in memory)
   agent/
     dialogue_fsm.py       DFA questionnaire specification
     chatbot.py            CLI implementation
@@ -101,7 +103,7 @@ src/
 scripts/                  train_baseline, bootstrap_artifacts, verify_bundle, predict,
                           train_imaging, train_fusion, train_federated, prepare_data,
                           make_model_card
-tests/                    308 pytest tests
+tests/                    329 pytest tests
 saved_models/             local model bundle + metrics (gitignored, present)
 data/raw/uci_ckd.csv      committed public dataset (400 rows)
 data/raw/kidney_ct*/      local Kaggle images (gitignored)
@@ -306,7 +308,9 @@ flowchart LR
 
 ---
 
-## 8. Federated architecture (simulation only)
+## 8. Federated architecture (simulation and protocol prototype)
+
+### 8.1 Flower simulation (single process)
 
 ```mermaid
 flowchart TB
@@ -331,6 +335,30 @@ flowchart TB
 - No differential privacy, secure aggregation, client drift, or non-IID stress test.
 
 **VERIFIED:** the reported 98.75% vs 100% comparison is like-for-like logistic regression on the same split, per `scripts/train_federated.py`. It is **not** a clinical federated learning result.
+
+### 8.2 Coordinator protocol (not deployed)
+
+```mermaid
+flowchart LR
+    H1["Hospital A<br/>local logistic model"] -->|"HospitalUpdate<br/>params + counts"| C["Coordinator<br/>in memory"]
+    H2["Hospital B"] -->|"HospitalUpdate"| C
+    H3["Hospital C"] -->|"HospitalUpdate"| C
+    C -->|"quorum >= 3<br/>row-weighted FedAvg"| G["GlobalModel<br/>coeffs + aggregate metrics"]
+    G -->|"suppressed small cells"| R["Released aggregate"]
+```
+
+**PROTOTYPE.** `src/federated/contract.py` defines a versioned update that
+cannot carry patient rows or unknown fields; `src/federated/coordinator.py`
+enforces one schema per round, one update per hospital, a three-hospital quorum,
+row-weighted averaging, and small-cell suppression. The HTTP adapter is
+unauthenticated and in-memory; `/federated/health` reports both facts. There is
+no differential privacy, secure aggregation, TLS, or durable store. Details and
+limitations: `docs/FEDERATED_PROTOCOL.md`.
+
+**VERIFIED:** the rules above are covered by `tests/test_federated_coordinator.py`
+(contract rejection, quorum, duplicate, schema mismatch, weighted arithmetic,
+suppression, HTTP round trip). The protocol has not been run between real
+machines.
 
 ---
 
@@ -486,4 +514,4 @@ git ls-files
 git status --short
 ```
 
-**Last verified:** 2026-12-08, `308 passed, 3 warnings`.
+**Last verified:** 2026-12-08, `329 passed, 3 warnings`.

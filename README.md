@@ -111,13 +111,15 @@ python -m src.agent.chatbot --show-fsm  # print the DFA: Q, Σ, δ table, accept
 
 Patients can answer `unknown` for any field — it is imputed by the trained preprocessor, and the result names which fields were estimated.
 
-### Federated learning (SIMULATION)
+### Federated learning (SIMULATION + protocol prototype)
 
 Three simulated hospital clients using [Flower](https://flower.ai/) FedAvg. The simulation runs locally — there is no real multi-hospital deployment. This is stated explicitly, not implied otherwise.
 
 ```bash
 python scripts/train_federated.py   # runs 10 rounds; prints per-round accuracy + like-for-like central comparison
 ```
+
+Separately, `src/federated/contract.py` and `src/federated/coordinator.py` define a versioned hospital → coordinator protocol: model parameters plus aggregate counts, a three-hospital quorum, row-weighted averaging, one schema per round, and suppressed small cells. It is **unauthenticated, in-memory and has no differential privacy or secure aggregation** — a protocol prototype, not a deployment. See [docs/FEDERATED_PROTOCOL.md](docs/FEDERATED_PROTOCOL.md).
 
 ### Multimodal pipeline (SIMULATION)
 
@@ -234,7 +236,7 @@ python -m src.agent.chatbot         # run a consultation
 # Heavier dependencies (imaging, federated learning, SHAP)
 make setup-advanced
 
-# Test suite (308 tests)
+# Test suite (329 tests)
 make test
 ```
 
@@ -313,6 +315,8 @@ src/
   federated/
     client.py                # Flower client wrapping the tabular model
     server.py                # FedAvg simulation runner
+    contract.py              # versioned hospital-update / aggregate models
+    coordinator.py           # quorum coordinator + HTTP adapter (in memory)
   explain/
     shap_utils.py            # explainer dispatch, sign-correct sentence generation
   agent/
@@ -334,7 +338,7 @@ scripts/
   make_model_card.py         # regenerates MODEL_CARD.md from the metrics file (--check in CI)
   ...                        # one entry point per remaining training/data task
 notebooks/                   # executed EDA (missingness, class balance, distributions)
-tests/                       # pytest — 308 tests across every module
+tests/                       # pytest — 329 tests across every module
 MODEL_CARD.md                # generated: intended use, measured performance, limitations
 saved_models/                # trained models, metrics, manifest (regenerable, not committed)
 data/
@@ -389,6 +393,8 @@ Every number in this repository is from an actual executed run. Results are labe
 | [docs/adr/0001-evidence-policy.md](docs/adr/0001-evidence-policy.md) | ADR: minimum-evidence policy, core panel, abstention |
 | [docs/adr/0002-probability-calibration.md](docs/adr/0002-probability-calibration.md) | ADR: post-hoc calibration, one-SE method selection, `score_kind` |
 | [docs/adr/0003-artifact-manifest.md](docs/adr/0003-artifact-manifest.md) | ADR: bundle manifest, verification rules, clean-checkout bootstrap |
+| [docs/adr/0004-federated-contract.md](docs/adr/0004-federated-contract.md) | ADR: federated update contract, quorum coordinator, suppression |
+| [docs/FEDERATED_PROTOCOL.md](docs/FEDERATED_PROTOCOL.md) | Protocol shape, release rules, and what it does not protect |
 | [docs/ARTIFACT_PROMOTION.md](docs/ARTIFACT_PROMOTION.md) | Checklist for promoting and verifying a bundle |
 | [docs/archive/frontend-v1/](docs/archive/frontend-v1/README.md) | HISTORICAL: removed frontend specifications |
 | [data/README.md](data/README.md) | Data sourcing, licensing, ingestion walkthrough |

@@ -185,7 +185,7 @@ Use the "Run workflow" button (workflow_dispatch) in the GitHub Actions UI. Neve
 
 - E2E tests (Playwright) — appropriate once a replacement frontend is deployed
 - Auth, rate-limit, and request-size tests — those features do not exist yet (TD-02)
-- Coverage reporting — the 308-test suite gives adequate signal without a coverage gate
+- Coverage reporting — the 329-test suite gives adequate signal without a coverage gate
 - Dependabot — manual quarterly dependency review preferred at this project scale
 
 ---

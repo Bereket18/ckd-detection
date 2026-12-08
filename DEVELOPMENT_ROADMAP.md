@@ -58,7 +58,7 @@ flowchart LR
 
 ### Dependencies
 - Clinical reviewer available for the core-panel decision.
-- Current suite (308 tests) green.
+- Current suite (329 tests) green.
 
 ### Risks
 | Risk | Mitigation |
@@ -77,7 +77,7 @@ flowchart LR
 ### Testing
 - Unit: policy thresholds, boundary rows, imputation counting.
 - API: all endpoints, validation, abstention, batch.
-- Regression: existing 308 tests.
+- Regression: existing 329 tests.
 - Manual: CLI with all-unknown answers; verify refusal.
 
 ### Documentation
@@ -360,6 +360,12 @@ The project can state, with evidence, whether the tool works in the target setti
 - Clinical validation/regulatory pathway (Feature 4.3).
 - Amharic voice/IVR and CHW mode (Feature 4.4).
 - Aggregate registry (Feature 4.5).
+
+**Implementation status (2026-12-08):** the versioned update contract and a
+three-hospital quorum coordinator exist (ADR 0004). They are a protocol
+prototype: unauthenticated, in memory, no DP, no secure aggregation, never run
+between real machines. The DP/secure-aggregation/non-IID work and any
+multi-site deployment remain open.
 
 ### Engineering tasks
 Only after a partnership, governance, and a specific research question exist. Do not start with the technology.
