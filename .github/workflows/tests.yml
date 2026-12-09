@@ -78,7 +78,9 @@ jobs:
 
       - name: Start and wait for readiness
         run: |
-          docker run -d --name api -p 127.0.0.1:8000:8000 ethiockd-api:ci
+          docker run -d --name api -p 127.0.0.1:8000:8000 \
+            -e CKD_API_TOKENS='{"ci-token-0123456789abcdef0123456789abcdef":"clinician"}' \
+            ethiockd-api:ci
           for i in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:8000/health/ready >/dev/null 2>&1; then
               echo "ready after ${i} checks"
@@ -105,15 +107,23 @@ jobs:
           print("served:", result["prediction"], result["status"])
           PY
 
-      - name: Check metrics and log redaction
+      - name: Check metrics, privacy and auth in the image
         run: |
           curl -fsS http://127.0.0.1:8000/metrics | grep -q 'ethiockd_http_requests_total'
           curl -fsS http://127.0.0.1:8000/metrics | grep -q 'route="/predict"'
           curl -fsS http://127.0.0.1:8000/privacy | grep -q '"no_persistence":true'
+          curl -fsS \
+            -H "Authorization: Bearer ci-token-0123456789abcdef0123456789abcdef" \
+            http://127.0.0.1:8000/auth/whoami | grep -q '"role":"clinician"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/auth/whoami)" = "401"
           docker logs api > container.log 2>&1
           grep -q '"route":"/predict"' container.log
           if grep -q '13.5' container.log; then
             echo "a patient value reached the container log"
+            exit 1
+          fi
+          if grep -q 'ci-token-0123' container.log; then
+            echo "the bearer token reached the container log"
             exit 1
           fi
 

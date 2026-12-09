@@ -33,11 +33,12 @@
 - **Blocking:** every deployment, every patient-facing UI, every clinical claim.
 - **Owner:** Backend + clinical review.
 
-### TD-02 — No authentication or authorization
-- **Evidence (VERIFIED):** no auth dependency, no session, no role, no tenant in `api/`.
-- **Impact:** Anyone who can reach the port can score and read model metadata; no audit trail; unsafe for clinic or public deployment.
-- **Fix:** Decide patient-kiosk vs clinician modes. Clinician mode: OIDC + roles + audit. Patient mode: network isolation, rate limits, no persistence, explicit privacy notice. Do not expose the current service publicly.
-- **Effort:** M–L.
+### TD-02 - No authentication or authorization
+- **Evidence (VERIFIED, historical):** no auth dependency, no session, no role, no tenant in `api/`.
+- **Partial (2026-12-09):** `CKD_API_TOKENS` maps opaque bearer tokens to hierarchical `viewer`/`clinician`/`admin` roles; `require_role` returns 503 when unconfigured, 401 for a missing/wrong token and 403 for an insufficient role; every decision is audited by token label, role, route, request ID and outcome without logging the token or payload. `GET /auth/whoami` exercises the gate. Tests cover parsing, refusals, hierarchy and audit redaction.
+- **Still open:** OIDC or another real identity provider, token expiry/rotation, per-user identity (a shared token is not a person), rate limiting, and an authorisation decision for the prediction routes (they remain unauthenticated).
+- **Fix:** At pilot-host selection, integrate OIDC with roles mapped from the IdP; retire env tokens; decide clinician-only vs kiosk for `/predict`.
+- **Effort:** M-L.
 - **Blocking:** any real deployment.
 
 ### TD-03 — The stated Ethiopian use case has no Ethiopian validation
@@ -269,4 +270,4 @@ Some debt is better deleted than fixed:
 
 ## 8. Evidence and maintenance
 
-This register is based on the audit dated 2026-11-28 and updated 2026-12-09. Re-verify any item before relying on it. The current test baseline is **355 passed, 3 warnings**. The API contract suite exists (`tests/test_api_contract.py`) and covers the abstention and calibration-marking paths; `tests/test_calibration.py` covers calibrator selection, monotonicity and reliability metrics. Update this file when an item is fixed, and link the commit or PR that fixed it.
+This register is based on the audit dated 2026-11-28 and updated 2026-12-09. Re-verify any item before relying on it. The current test baseline is **386 passed, 3 warnings**. The API contract suite exists (`tests/test_api_contract.py`) and covers the abstention and calibration-marking paths; `tests/test_calibration.py` covers calibrator selection, monotonicity and reliability metrics. Update this file when an item is fixed, and link the commit or PR that fixed it.

@@ -141,6 +141,7 @@ Use the template in `.github/pull_request_template.md`. Fill in every section. T
 - A change to health, logging, metrics or batch limits keeps `tests/test_api_observability.py` green; access logs must never contain request payloads
 - A change to the prediction path keeps `tests/test_privacy.py` green; if it starts writing a file, fix the code rather than the watcher
 - The notice may not claim a property the code lacks: update `PRIVACY_NOTICE.md` and `src/services/privacy.py` together, or the cross-check fails
+- A new privileged route takes `Depends(require_role(...))`; no route may read `Authorization` itself, and no log may contain a token or payload
 
 ### Draft PRs
 
@@ -188,7 +189,7 @@ Use the "Run workflow" button (workflow_dispatch) in the GitHub Actions UI. Neve
 
 - E2E tests (Playwright) — appropriate once a replacement frontend is deployed
 - Auth, rate-limit, and request-size tests — those features do not exist yet (TD-02)
-- Coverage reporting — the 355-test suite gives adequate signal without a coverage gate
+- Coverage reporting — the 386-test suite gives adequate signal without a coverage gate
 - Dependabot — manual quarterly dependency review preferred at this project scale
 
 ---

@@ -58,7 +58,7 @@ flowchart LR
 
 ### Dependencies
 - Clinical reviewer available for the core-panel decision.
-- Current suite (355 tests) green.
+- Current suite (386 tests) green.
 
 ### Risks
 | Risk | Mitigation |
@@ -77,7 +77,7 @@ flowchart LR
 ### Testing
 - Unit: policy thresholds, boundary rows, imputation counting.
 - API: all endpoints, validation, abstention, batch.
-- Regression: existing 355 tests.
+- Regression: existing 386 tests.
 - Manual: CLI with all-unknown answers; verify refusal.
 
 ### Documentation
@@ -98,15 +98,16 @@ A reviewer can run the API, submit an empty form, and receive an explicit refusa
 **Duration:** 3–5 weeks.
 **Objective:** a clean checkout can build the artifacts, verify them, and run the service in a reproducible container.
 **Implementation status (2026-12-09):** the reproducibility gate, the deployment
-baseline and the privacy/no-persistence foundation are done —
+baseline, the privacy/no-persistence foundation and the auth/role/audit
+foundation are done —
 `scripts/bootstrap_artifacts.py`, `scripts/verify_bundle.py`, the per-bundle
 manifest, tamper tests, clean-checkout CI, a CPU-only read-only image,
 `/health/live` + `/health/ready`, request IDs, JSON access logs without payloads,
 `/metrics`, batch limits, environment-driven CORS, a container job on GitHub
-Actions, `PRIVACY_NOTICE.md`, `docs/DATA_RETENTION.md`, `GET /privacy`, and tests
-that a prediction writes no file. The next workstream is the clinician workflow
-(review packet, exception queue, auth/roles, audit); TLS termination and a
-target-host dry run remain before any pilot.
+Actions, `PRIVACY_NOTICE.md`, `docs/DATA_RETENTION.md`, `GET /privacy`, tests that
+a prediction writes no file, bearer-token roles and an auth audit trail. The next
+workstream is the clinician workflow itself (review packet, batch exception
+queue); OIDC, TLS termination and a target-host dry run remain before any pilot.
 
 ### Features
 - Model bundle manifest and reproducibility gate (Feature 1.5).
