@@ -55,9 +55,32 @@ is reported unhealthy rather than merely "running".
 | `CKD_MAX_BATCH_ROWS` | `5000` | Maximum rows in a batch; larger requests get 413 |
 | `CKD_CORS_ALLOW_ORIGINS` | empty | Comma-separated allowed origins; empty means no CORS grant |
 | `CKD_READINESS_TIMEOUT_SECONDS` | `5` | Readiness probe timeout |
+| `CKD_API_TOKENS` | empty | JSON object of token to role (`viewer`, `clinician`, `admin`); empty leaves clinician routes at 503 |
 
 These are application backstops. A reverse proxy should enforce tighter limits
 and request timeouts.
+
+## Access control
+
+```bash
+export CKD_API_TOKENS='{"<at-least-32-random-characters>":"clinician"}'
+curl -fsS -H "Authorization: Bearer <token>" http://127.0.0.1:8000/auth/whoami
+```
+
+- Three hierarchical roles: `viewer` < `clinician` < `admin`.
+- With the variable unset, `/auth/whoami` and every future clinician route
+  answer **503**; they never fall back to anonymous access.
+- A missing and a wrong token both return 401; an insufficient role returns 403.
+- Each decision is one JSON line on the `ethiockd.audit` logger with a token
+  label, not the token. Route audit lines to a longer-lived sink than access
+  logs, and restrict who can read them.
+- The value is a credential passed through the environment. Docker exposes it to
+  `docker inspect`; use a secret mechanism where one exists, and rotate by
+  restarting with a new value.
+
+There is no OIDC, session, token expiry or per-user identity yet, and the
+prediction routes are still unauthenticated. See
+[docs/adr/0007-auth-roles-audit.md](adr/0007-auth-roles-audit.md).
 
 ## Logs
 
@@ -114,7 +137,8 @@ docker run --rm --entrypoint python ethiockd-api:local -c \
 
 - TLS termination (put a reverse proxy in front; the compose file exposes only
   loopback).
-- Authentication, authorisation or audit (TD-02).
+- OIDC or per-user identity, token expiry and rotation (TD-02). Bearer-token
+  roles and an auth-decision audit exist; a token is a shared secret.
 - Privacy notice, consent or retention (TD-24). The notice and
   `docs/DATA_RETENTION.md` exist and `GET /privacy` serves them; consent records,
   deletion and audit do not.

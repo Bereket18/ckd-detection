@@ -63,7 +63,9 @@ and no secure aggregation, and it is not part of this API image.
 
 The API has **no authentication or authorisation** yet. It must stay on loopback
 or behind a trusted network boundary, and only people authorised for the pilot
-may operate it. There is no audit trail of who scored what.
+may operate it. There is no audit trail of who scored what: authentication
+decisions are recorded by token label and role, but a score is not tied to a
+person.
 
 ## Not implemented yet
 

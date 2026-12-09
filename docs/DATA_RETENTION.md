@@ -17,6 +17,7 @@ checked rather than assumed.
 | SHAP values and explanation | Process memory, then the response body | Not retained | Only to the caller |
 | Response body | The calling client | Caller's policy — outside this software | Yes, to the caller |
 | Access log line | Operator's log sink (stdout by default) | Operator's policy; recommended ≤ 30 days | No payload, only route/status/timing |
+| Auth audit line | Operator's log sink (stdout by default) | Operator's policy; recommended ≤ 30 days | Token label, role, route, outcome — no token or payload |
 | Metrics counters | Process memory | Life of the process; reset on restart | Scraped by the operator's monitoring |
 | Model bundle (`saved_models/`) | Image filesystem or local build | Life of the image/release | No patient data in it |
 | Federated model updates (experimental) | Coordinator memory in the prototype | Not retained after the round | Parameters and counts only, no rows |

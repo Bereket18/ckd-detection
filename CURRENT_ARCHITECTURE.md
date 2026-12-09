@@ -71,6 +71,7 @@ compose.yaml              loopback, read-only, health-checked local deployment
 api/
   main.py                 FastAPI app + CORS policy + observability middleware
   observability.py        request IDs, JSON access logs, latency/request metrics
+  security.py             require_role: bearer tokens, roles, audit of decisions
   schemas.py              Pydantic request/response models
   dependencies.py         singleton service dependency
   routes/
@@ -79,6 +80,7 @@ api/
     assessment.py         POST /predict, POST /predict/batch (bounded)
     metrics.py            GET /metrics (Prometheus text)
     privacy.py            GET /privacy (notice facts)
+    auth.py               GET /auth/whoami (role probe)
 src/
   data/
     datasets.py           DatasetSpec registry (uci, ethiopian placeholder)
@@ -107,10 +109,12 @@ src/
     clinical_prediction.py framework-independent inference service
     metrics.py            dependency-free Prometheus registry
     privacy.py            notice facts served at /privacy
+    auth.py               token parsing, roles, constant-time comparison
+    audit.py              one JSON audit line per privileged decision
 scripts/                  train_baseline, bootstrap_artifacts, verify_bundle, predict,
                           train_imaging, train_fusion, train_federated, prepare_data,
                           make_model_card
-tests/                    355 pytest tests
+tests/                    386 pytest tests
 saved_models/             local model bundle + metrics (gitignored, present)
 data/raw/uci_ckd.csv      committed public dataset (400 rows)
 data/raw/kidney_ct*/      local Kaggle images (gitignored)
@@ -165,6 +169,7 @@ sequenceDiagram
 | `/predict/batch` | POST | JSON array or CSV | `BatchPredictionResponse` | Byte and row limits enforced (413) |
 | `/metrics` | GET | — | Prometheus text | Requests, errors, abstentions, latency, model info |
 | `/privacy` | GET | — | notice version, date, summary, gaps | Served from the same module the tests read |
+| `/auth/whoami` | GET | Bearer token | role and token label | 503 when `CKD_API_TOKENS` is unset |
 
 **VERIFIED** by API contract tests (`tests/test_api_contract.py`) and live
 requests:
@@ -210,12 +215,23 @@ machine).
 **VERIFIED** in `tests/test_privacy.py`; the container job also fetches
 `/privacy` and asserts `"no_persistence":true`.
 
-### 4.6 Backend gaps
+### 4.6 Access control and audit
 
-- No authentication, authorisation, audit trail or rate limiting (TD-02).
+- `CKD_API_TOKENS` maps opaque tokens (≥32 characters) to `viewer`, `clinician` or `admin`; roles are hierarchical and the service refuses to load a short token or unknown role.
+- `require_role` is the single gate for clinician routes: it returns 503 when auth is unconfigured, 401 for a missing or wrong token (same response for both), and 403 when the role is insufficient.
+- Every decision — allowed, denied, forbidden, unconfigured — writes one JSON line to `ethiockd.audit` with request ID, token label (`sha256(token)[:12]`), role, route template and outcome. No token, header or payload is logged.
+- `GET /auth/whoami` proves a token and its role without exposing the token.
+- The access log's exclusion of headers means the `Authorization` value never reaches it; a test asserts that.
+
+**VERIFIED** in `tests/test_auth.py` and by `/auth/whoami` in the container job.
+
+### 4.7 Backend gaps
+
+- No OIDC, session, token expiry or rotation; a token is a shared secret rather than a person, so two users of one token are indistinguishable (TD-02). Prediction routes remain unauthenticated until the deployment chooses clinician-only or kiosk-facing.
+- No rate limiting.
 - No TLS termination in the image; a reverse proxy must provide it.
-- No consent record, retention job, deletion path or audit trail (TD-24). The notice and the no-persistence guarantee exist; the workflow around them does not.
-- No persistence or audit store; restarting loses nothing because nothing is stored, but also leaves no record.
+- No consent record, retention job, deletion path or broader audit trail (TD-24). The notice, the no-persistence guarantee and auth-decision audit exist; clinical workflow audit does not.
+- No persistence or audit store; restarting loses nothing because nothing is stored, but the auth audit is only as durable as the operator's log sink.
 - `/metrics` is unauthenticated like the rest of the prototype.
 
 ---
@@ -552,4 +568,4 @@ git ls-files
 git status --short
 ```
 
-**Last verified:** 2026-12-09, `355 passed, 3 warnings`.
+**Last verified:** 2026-12-09, `386 passed, 3 warnings`.
