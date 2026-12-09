@@ -146,14 +146,18 @@ Adds `status`, `prediction`, `p_ckd`, `risk_band`, and `n_imputed` to every row.
 
 ### FastAPI inference backend
 
-Four endpoints, now covered by `tests/test_api_contract.py`:
+Seven endpoints, covered by `tests/test_api_contract.py` and
+`tests/test_api_observability.py`:
 
 | Endpoint | Description |
 |---|---|
-| `GET /health` | Component status: model, preprocessor, SHAP, schema compatibility |
+| `GET /health` | Verbose component status: model, preprocessor, SHAP, schema compatibility |
+| `GET /health/live` | Process liveness only |
+| `GET /health/ready` | Real readiness: one inference and SHAP call, 503 on failure |
 | `GET /model` | Model metadata, version, feature schema, performance metrics |
 | `POST /predict` | Single patient assessment with optional SHAP explanation |
-| `POST /predict/batch` | CSV or JSON batch scoring |
+| `POST /predict/batch` | CSV or JSON batch scoring, bounded by bytes and rows |
+| `GET /metrics` | Prometheus request, error, abstention, latency and model series |
 
 Every prediction response carries `status` (`ok`, `low_evidence`, `insufficient_data`) and an `evidence` summary. When the policy abstains, `prediction`, `ckd_score` and `risk_band` are `null`: the API never returns a band from an empty or core-incomplete row. See [docs/adr/0001-evidence-policy.md](docs/adr/0001-evidence-policy.md).
 
@@ -236,7 +240,10 @@ python -m src.agent.chatbot         # run a consultation
 # Heavier dependencies (imaging, federated learning, SHAP)
 make setup-advanced
 
-# Test suite (329 tests)
+# Container (optional; Docker required)
+SOURCE_COMMIT=$(git rev-parse HEAD) docker compose up --build
+
+# Test suite (345 tests)
 make test
 ```
 
@@ -276,6 +283,20 @@ every artifact including the calibrator. `scripts/verify_bundle.py` recomputes
 those hashes and reloads the preprocessor and model to check the schema. See
 [docs/ARTIFACT_PROMOTION.md](docs/ARTIFACT_PROMOTION.md) before quoting a bundle
 outside the local machine.
+
+### Containerised serving
+
+```bash
+SOURCE_COMMIT=$(git rev-parse HEAD) docker compose up --build
+curl -fsS http://127.0.0.1:8000/health/ready
+```
+
+The image is CPU-only, non-root and read-only at runtime; it builds and verifies
+the bundle during the build. `/health/live` is process liveness, `/health/ready`
+runs a real inference and SHAP call, every response carries `X-Request-ID`, and
+`/metrics` exposes request, error, abstention and latency series. Access logs
+contain the route template and no payload. There is **no TLS and no
+authentication** — keep it on loopback. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ### FastAPI backend
 
@@ -324,11 +345,15 @@ src/
     chatbot.py               # conversational interface — the CLI user-facing layer
   services/
     clinical_prediction.py   # framework-independent inference service (used by the API)
+    metrics.py               # dependency-free Prometheus registry
 api/                         # FastAPI application
-  main.py
+  main.py                    # app, CORS policy, observability middleware
+  observability.py           # request IDs + JSON access logs
   schemas.py                 # Pydantic models for all 24 fields + response types
   routes/
-    health.py · model.py · assessment.py
+    health.py · model.py · assessment.py · metrics.py
+Dockerfile                   # CPU-only image; builds and verifies the bundle
+compose.yaml                 # loopback, read-only, health-checked local run
 docs/archive/frontend-v1/    # HISTORICAL: removed frontend specifications
 scripts/
   train_baseline.py          # trains, evaluates, gates on recall, saves metrics + manifest
@@ -338,7 +363,7 @@ scripts/
   make_model_card.py         # regenerates MODEL_CARD.md from the metrics file (--check in CI)
   ...                        # one entry point per remaining training/data task
 notebooks/                   # executed EDA (missingness, class balance, distributions)
-tests/                       # pytest — 329 tests across every module
+tests/                       # pytest — 345 tests across every module
 MODEL_CARD.md                # generated: intended use, measured performance, limitations
 saved_models/                # trained models, metrics, manifest (regenerable, not committed)
 data/
@@ -394,6 +419,8 @@ Every number in this repository is from an actual executed run. Results are labe
 | [docs/adr/0002-probability-calibration.md](docs/adr/0002-probability-calibration.md) | ADR: post-hoc calibration, one-SE method selection, `score_kind` |
 | [docs/adr/0003-artifact-manifest.md](docs/adr/0003-artifact-manifest.md) | ADR: bundle manifest, verification rules, clean-checkout bootstrap |
 | [docs/adr/0004-federated-contract.md](docs/adr/0004-federated-contract.md) | ADR: federated update contract, quorum coordinator, suppression |
+| [docs/adr/0005-deployment-baseline.md](docs/adr/0005-deployment-baseline.md) | ADR: container, readiness, request IDs/logs, metrics, limits |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Build/run/rollback runbook and configuration |
 | [docs/FEDERATED_PROTOCOL.md](docs/FEDERATED_PROTOCOL.md) | Protocol shape, release rules, and what it does not protect |
 | [docs/ARTIFACT_PROMOTION.md](docs/ARTIFACT_PROMOTION.md) | Checklist for promoting and verifying a bundle |
 | [docs/archive/frontend-v1/](docs/archive/frontend-v1/README.md) | HISTORICAL: removed frontend specifications |

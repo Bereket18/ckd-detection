@@ -65,15 +65,19 @@ flowchart TB
 ## 3. Repository map (current)
 
 ```
-config.py                 paths, feature lists, prompts, seed, risk-band bounds
+config.py                 paths, feature lists, prompts, seed, risk-band bounds, deployment limits
+Dockerfile                CPU-only image that builds + verifies the bundle
+compose.yaml              loopback, read-only, health-checked local deployment
 api/
-  main.py                 FastAPI app + CORS
+  main.py                 FastAPI app + CORS policy + observability middleware
+  observability.py        request IDs, JSON access logs, latency/request metrics
   schemas.py              Pydantic request/response models
   dependencies.py         singleton service dependency
   routes/
-    health.py             GET /health
+    health.py             GET /health, /health/live, /health/ready
     model.py              GET /model
-    assessment.py         POST /predict, POST /predict/batch
+    assessment.py         POST /predict, POST /predict/batch (bounded)
+    metrics.py            GET /metrics (Prometheus text)
 src/
   data/
     datasets.py           DatasetSpec registry (uci, ethiopian placeholder)
@@ -100,10 +104,11 @@ src/
     chatbot.py            CLI implementation
   services/
     clinical_prediction.py framework-independent inference service
+    metrics.py            dependency-free Prometheus registry
 scripts/                  train_baseline, bootstrap_artifacts, verify_bundle, predict,
                           train_imaging, train_fusion, train_federated, prepare_data,
                           make_model_card
-tests/                    329 pytest tests
+tests/                    345 pytest tests
 saved_models/             local model bundle + metrics (gitignored, present)
 data/raw/uci_ckd.csv      committed public dataset (400 rows)
 data/raw/kidney_ct*/      local Kaggle images (gitignored)
@@ -150,17 +155,23 @@ sequenceDiagram
 
 | Endpoint | Method | Input | Output | Notes |
 |---|---|---|---|---|
-| `/health` | GET | — | component status, feature count | Always reports `ok` when the service loaded |
+| `/health` | GET | — | component status, feature count | Verbose artifact status; `degraded` when the bundle cannot load |
+| `/health/live` | GET | — | `{"status":"alive"}` | Process liveness only; no dependency call |
+| `/health/ready` | GET | — | readiness checks, model version, score kind | Runs one inference **and** SHAP call with a timeout; 503 on failure |
 | `/model` | GET | — | name, version (SHA-256 prefix), feature schema, metrics, artifacts, limitations | Excludes artifact filesystem paths |
 | `/predict` | POST | `PatientAssessment` JSON | `PredictionResponse` | 24 nullable fields; `extra="forbid"`; range validation |
-| `/predict/batch` | POST | JSON array or CSV | `BatchPredictionResponse` | CSV requires `application/json` or `text/csv`; size limit absent |
+| `/predict/batch` | POST | JSON array or CSV | `BatchPredictionResponse` | Byte and row limits enforced (413) |
+| `/metrics` | GET | — | Prometheus text | Requests, errors, abstentions, latency, model info |
 
-**VERIFIED** by live requests on 2026-11-28:
+**VERIFIED** by API contract tests (`tests/test_api_contract.py`) and live
+requests:
 - `/health` → 200 with `model=ready`, `preprocessor=ready`, `shap=ready`, `schema_compatible=true`, `feature_count=24`.
-- `/model` → 200 with `name=random_forest`, `version=e2efbaa03e21`, 24-feature schema, `datasets=["uci"]`.
-- `/predict` with a complete plausible row → 200, `prediction=ckd`, `ckd_score=0.9924`, `risk_band=HIGH`, `imputation_count=0`, top driver `hemo`.
-- `/predict` with `age=999` → 422 range error.
-- `/predict` with all fields `null` → 200, `prediction=ckd`, `ckd_score=0.7364`, `risk_band=HIGH`, `imputation_count=24`.
+- `/model` → 200 with the model name, artifact SHA-256 prefix, 24-feature schema, datasets.
+- `/predict` with a core-complete plausible row → 200 with a prediction, score, band and SHAP drivers.
+- `/predict` with an out-of-range value such as `age=999` → 422 range error.
+- `/predict` with all fields `null` → 200, `status=insufficient_data`, `prediction=null`, `risk_band=null`; the model is not called.
+- `/health/ready` → 200 only when a probe inference and SHAP call succeed; otherwise 503.
+- `/predict/batch` over the configured byte or row limit → 413.
 
 ### 4.3 Service invariants
 
@@ -172,13 +183,26 @@ sequenceDiagram
 
 **VERIFIED** in `src/services/clinical_prediction.py`.
 
-### 4.4 Backend gaps
+### 4.4 Observability and deployment
 
-- No auth, rate limiting, request-size limit, request IDs, or structured access logs.
-- CORS is hardcoded to `http://localhost:5173` and `http://127.0.0.1:5173`, ports of the removed frontend.
-- `/health` reports readiness, not dependency health; it cannot report a degraded SHAP backend.
-- No API tests in `tests/`; `fastapi.testclient` currently fails without `httpx2`.
-- No persistence or audit trail.
+- `ObservabilityMiddleware` assigns or validates `X-Request-ID`, writes one JSON access line per request, and records request/error/latency metrics.
+- The access log carries the route template, method, status and duration; it never logs the query string, headers or body.
+- `/metrics` is a dependency-free Prometheus registry: requests, 5xx errors, abstentions by status, latency buckets, and `ethiockd_model_info{version,score_kind}`.
+- Batch input is capped by `CKD_MAX_BATCH_BYTES` (5 MB) and `CKD_MAX_BATCH_ROWS` (5,000); over-limit requests are 413.
+- CORS is disabled unless `CKD_CORS_ALLOW_ORIGINS` names origins.
+- `Dockerfile` builds a CPU-only, non-root image that trains and verifies the bundle during the build; `compose.yaml` runs it read-only with capabilities dropped and a `/health/ready` health check.
+
+**VERIFIED** in `tests/test_api_observability.py` and the `container` CI job
+(GitHub Actions Linux runner; Docker is not installed on the development
+machine).
+
+### 4.5 Backend gaps
+
+- No authentication, authorisation, audit trail or rate limiting (TD-02).
+- No TLS termination in the image; a reverse proxy must provide it.
+- No privacy notice, consent record, retention job or deletion path (TD-24).
+- No persistence or audit store; restarting loses nothing because nothing is stored, but also leaves no record.
+- `/metrics` is unauthenticated like the rest of the prototype.
 
 ---
 
@@ -514,4 +538,4 @@ git ls-files
 git status --short
 ```
 
-**Last verified:** 2026-12-08, `329 passed, 3 warnings`.
+**Last verified:** 2026-12-09, `345 passed, 3 warnings`.

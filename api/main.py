@@ -1,8 +1,12 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from api.routes import assessment, health, model
+import config
+from api.observability import ObservabilityMiddleware, configure_logging
+from api.routes import assessment, health, metrics, model
 
+
+configure_logging()
 
 app = FastAPI(
     title="EthioCKD Clinical API",
@@ -10,14 +14,22 @@ app = FastAPI(
     description="Verified tabular CKD screening API for the EthioCKD-Agent prototype.",
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-    allow_credentials=False,
-    allow_methods=["GET", "POST"],
-    allow_headers=["*"],
-)
+# CORS is a deployment decision. With no configured origins the middleware is
+# absent, so a browser gets no cross-origin grant at all (TD-14).
+if config.CORS_ALLOW_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(config.CORS_ALLOW_ORIGINS),
+        allow_credentials=False,
+        allow_methods=["GET", "POST"],
+        allow_headers=["*"],
+    )
+
+# Added after CORS so it is the outermost user middleware and sees every
+# response, including CORS preflights.
+app.add_middleware(ObservabilityMiddleware)
 
 app.include_router(health.router)
 app.include_router(model.router)
 app.include_router(assessment.router)
+app.include_router(metrics.router)

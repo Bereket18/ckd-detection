@@ -125,10 +125,9 @@
 
 ## 4. Medium debt
 
-### TD-14 — CORS is hardcoded to the removed frontend's ports
-- **Evidence (VERIFIED):** `api/main.py` allows only `http://localhost:5173` and `http://127.0.0.1:5173`.
-- **Impact:** Confusing for a replacement frontend; no environment configurability.
-- **Fix:** Read allowed origins from config/env; default to none; document per environment.
+### TD-14 - CORS is hardcoded to the removed frontend's ports
+- **Evidence (VERIFIED, historical):** `api/main.py` allowed only `http://localhost:5173` and `http://127.0.0.1:5173`.
+- **Status (2026-12-09): RESOLVED.** `CKD_CORS_ALLOW_ORIGINS` (comma-separated) controls the policy and the default is no origins, so no cross-origin grant exists unless a deployment asks for one. Documented in `docs/DEPLOYMENT.md`.
 - **Effort:** S.
 
 ### TD-15 - Federated runner is machine-specific
@@ -147,10 +146,9 @@
 - **Fix:** Choose one canonical layout, write a manifest with counts/checksums, remove the duplicate after confirmation.
 - **Effort:** S.
 
-### TD-17 — Batch endpoint has no size or row limit
-- **Evidence (VERIFIED):** `POST /predict/batch` accepts CSV/JSON; no explicit limit in application code.
-- **Impact:** Memory/CPU exhaustion; SHAP on a large batch is especially expensive.
-- **Fix:** Enforce max bytes/rows at the proxy and app; cap SHAP batch explanations; return a clear error.
+### TD-17 - Batch endpoint has no size or row limit
+- **Evidence (VERIFIED, historical):** `POST /predict/batch` accepted CSV/JSON with no explicit limit in application code.
+- **Status (2026-12-09): RESOLVED.** The route checks the body against `CKD_MAX_BATCH_BYTES` (5 MB default) and the parsed rows against `CKD_MAX_BATCH_ROWS` (5,000 default) before scoring, returning 413 with the limit named. Tests cover JSON, CSV and byte limits. A reverse proxy should still impose tighter limits; the application value is a backstop.
 - **Effort:** S.
 
 ### TD-18 — SHAP explanations lack faithfulness testing and imputation awareness
@@ -184,10 +182,9 @@
 - **Fix:** Add a lockfile (pip-tools/uv) with hashes, split test/runtime/dev requirements, and document the CPU torch index.
 - **Effort:** M.
 
-### TD-23 — `/health` is not a real health check
-- **Evidence (VERIFIED):** it reports constants after a successful load; it does not probe the model, disk, or SHAP runtime.
-- **Impact:** Orchestrators cannot distinguish "loaded once" from "currently usable".
-- **Fix:** Add liveness vs readiness; probe a tiny inference and SHAP call; report dependency status and build version.
+### TD-23 - `/health` is not a real health check
+- **Evidence (VERIFIED, historical):** it reported constants after a successful load; it did not probe the model, disk, or SHAP runtime.
+- **Status (2026-12-09): RESOLVED.** `/health/live` is process liveness with no dependency call. `/health/ready` loads the service, scores a core-complete probe row with SHAP, enforces a timeout, and returns 503 when inference or explanation fails; it also reports the model version and score kind. `/health` stays as the verbose human status. Compose health-checks `/health/ready`. Tests cover success, inference failure, missing SHAP drivers, and the liveness no-op.
 - **Effort:** S.
 
 ### TD-24 — No privacy/consent/retention implementation
@@ -247,9 +244,9 @@ flowchart LR
     E --> M["TD-08/09/10 research claims"]
 ```
 
-**Do first:** TD-01, TD-04, TD-05, TD-06 and TD-07 are implemented, and the
-federated contract/coordinator prototype is in place; the next workstream is
-deployment safety.
+**Do first:** TD-01, TD-04, TD-05, TD-06, TD-07, TD-14, TD-17 and TD-23 are
+implemented, and the federated contract/coordinator prototype is in place; the
+next workstream is the privacy/no-persistence foundation.
 **Do before any deployment:** TD-02, TD-13, TD-24; TD-06 and TD-07 now have
 working implementations but still need release packaging and signing.
 **Do before any clinical claim:** TD-03, TD-11, TD-12.
@@ -270,4 +267,4 @@ Some debt is better deleted than fixed:
 
 ## 8. Evidence and maintenance
 
-This register is based on the audit dated 2026-11-28 and updated 2026-12-08. Re-verify any item before relying on it. The current test baseline is **329 passed, 3 warnings**. The API contract suite exists (`tests/test_api_contract.py`) and covers the abstention and calibration-marking paths; `tests/test_calibration.py` covers calibrator selection, monotonicity and reliability metrics. Update this file when an item is fixed, and link the commit or PR that fixed it.
+This register is based on the audit dated 2026-11-28 and updated 2026-12-09. Re-verify any item before relying on it. The current test baseline is **345 passed, 3 warnings**. The API contract suite exists (`tests/test_api_contract.py`) and covers the abstention and calibration-marking paths; `tests/test_calibration.py` covers calibrator selection, monotonicity and reliability metrics. Update this file when an item is fixed, and link the commit or PR that fixed it.
