@@ -146,8 +146,8 @@ Adds `status`, `prediction`, `p_ckd`, `risk_band`, and `n_imputed` to every row.
 
 ### FastAPI inference backend
 
-Seven endpoints, covered by `tests/test_api_contract.py` and
-`tests/test_api_observability.py`:
+Eight endpoints, covered by `tests/test_api_contract.py`,
+`tests/test_api_observability.py` and `tests/test_privacy.py`:
 
 | Endpoint | Description |
 |---|---|
@@ -158,8 +158,22 @@ Seven endpoints, covered by `tests/test_api_contract.py` and
 | `POST /predict` | Single patient assessment with optional SHAP explanation |
 | `POST /predict/batch` | CSV or JSON batch scoring, bounded by bytes and rows |
 | `GET /metrics` | Prometheus request, error, abstention, latency and model series |
+| `GET /privacy` | Notice version, effective date, no-persistence claim and stated gaps |
 
 Every prediction response carries `status` (`ok`, `low_evidence`, `insufficient_data`) and an `evidence` summary. When the policy abstains, `prediction`, `ckd_score` and `risk_band` are `null`: the API never returns a band from an empty or core-incomplete row. See [docs/adr/0001-evidence-policy.md](docs/adr/0001-evidence-policy.md).
+
+### Privacy and retention
+
+The service does not persist a clinical payload. A request is scored in memory and
+returned; nothing is written to disk, a database or a queue. Access logs carry a
+request ID, method, route template, status and duration — never the body, query
+string or headers. `GET /privacy` serves the notice facts, and
+[PRIVACY_NOTICE.md](PRIVACY_NOTICE.md) plus
+[docs/DATA_RETENTION.md](docs/DATA_RETENTION.md) state what exists and what does
+not. A prediction writing no file is enforced by tests, not just documented. The
+notice is **draft for ethics and legal review**; consent, authentication, audit
+and deletion remain open (TD-02, TD-24), so real patient data must not be entered
+yet.
 
 ### Frontend status
 
@@ -243,7 +257,7 @@ make setup-advanced
 # Container (optional; Docker required)
 SOURCE_COMMIT=$(git rev-parse HEAD) docker compose up --build
 
-# Test suite (345 tests)
+# Test suite (355 tests)
 make test
 ```
 
@@ -346,12 +360,13 @@ src/
   services/
     clinical_prediction.py   # framework-independent inference service (used by the API)
     metrics.py               # dependency-free Prometheus registry
+    privacy.py               # notice facts served at /privacy
 api/                         # FastAPI application
   main.py                    # app, CORS policy, observability middleware
   observability.py           # request IDs + JSON access logs
   schemas.py                 # Pydantic models for all 24 fields + response types
   routes/
-    health.py · model.py · assessment.py · metrics.py
+    health.py · model.py · assessment.py · metrics.py · privacy.py
 Dockerfile                   # CPU-only image; builds and verifies the bundle
 compose.yaml                 # loopback, read-only, health-checked local run
 docs/archive/frontend-v1/    # HISTORICAL: removed frontend specifications
@@ -363,7 +378,7 @@ scripts/
   make_model_card.py         # regenerates MODEL_CARD.md from the metrics file (--check in CI)
   ...                        # one entry point per remaining training/data task
 notebooks/                   # executed EDA (missingness, class balance, distributions)
-tests/                       # pytest — 345 tests across every module
+tests/                       # pytest — 355 tests across every module
 MODEL_CARD.md                # generated: intended use, measured performance, limitations
 saved_models/                # trained models, metrics, manifest (regenerable, not committed)
 data/
@@ -420,6 +435,9 @@ Every number in this repository is from an actual executed run. Results are labe
 | [docs/adr/0003-artifact-manifest.md](docs/adr/0003-artifact-manifest.md) | ADR: bundle manifest, verification rules, clean-checkout bootstrap |
 | [docs/adr/0004-federated-contract.md](docs/adr/0004-federated-contract.md) | ADR: federated update contract, quorum coordinator, suppression |
 | [docs/adr/0005-deployment-baseline.md](docs/adr/0005-deployment-baseline.md) | ADR: container, readiness, request IDs/logs, metrics, limits |
+| [docs/adr/0006-privacy-no-persistence.md](docs/adr/0006-privacy-no-persistence.md) | ADR: no-persistence baseline, served notice, write-watcher tests |
+| [PRIVACY_NOTICE.md](PRIVACY_NOTICE.md) | Plain-language notice (draft for ethics and legal review) |
+| [docs/DATA_RETENTION.md](docs/DATA_RETENTION.md) | Every place data can exist, and who owns it |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Build/run/rollback runbook and configuration |
 | [docs/FEDERATED_PROTOCOL.md](docs/FEDERATED_PROTOCOL.md) | Protocol shape, release rules, and what it does not protect |
 | [docs/ARTIFACT_PROMOTION.md](docs/ARTIFACT_PROMOTION.md) | Checklist for promoting and verifying a bundle |

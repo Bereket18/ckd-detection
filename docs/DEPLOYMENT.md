@@ -32,6 +32,7 @@ docker run --rm -p 127.0.0.1:8000:8000 --read-only --tmpfs /tmp:size=256m \
 curl -fsS http://127.0.0.1:8000/health/live       # process
 curl -fsS http://127.0.0.1:8000/health/ready      # inference + SHAP
 curl -fsS http://127.0.0.1:8000/metrics | head
+curl -fsS http://127.0.0.1:8000/privacy          # notice version + gaps
 ```
 
 - `/health/live` answers as long as the process can accept requests.
@@ -39,6 +40,9 @@ curl -fsS http://127.0.0.1:8000/metrics | head
   match, inference fails, SHAP returns nothing, or the probe exceeds
   `CKD_READINESS_TIMEOUT_SECONDS` (default 5).
 - `/health` is the verbose human status, not the orchestrator probe.
+- `/privacy` returns the notice facts; the readable notice is
+  [PRIVACY_NOTICE.md](../PRIVACY_NOTICE.md) and retention is
+  [docs/DATA_RETENTION.md](DATA_RETENTION.md).
 
 The compose health check uses `/health/ready`, so a container that cannot serve
 is reported unhealthy rather than merely "running".
@@ -70,6 +74,11 @@ One JSON line per request on stdout:
 
 Uvicorn's duplicate access log is disabled (`--no-access-log`); the middleware
 is the only access-log writer.
+
+Logs are the one place usage data persists. The application does not rotate or
+expire them; that is the operator's job. See
+[docs/DATA_RETENTION.md](DATA_RETENTION.md) for the recommended retention and
+for what must not be configured at the proxy.
 
 ## Metrics
 
@@ -106,7 +115,9 @@ docker run --rm --entrypoint python ethiockd-api:local -c \
 - TLS termination (put a reverse proxy in front; the compose file exposes only
   loopback).
 - Authentication, authorisation or audit (TD-02).
-- Privacy notice, consent or retention (TD-24).
+- Privacy notice, consent or retention (TD-24). The notice and
+  `docs/DATA_RETENTION.md` exist and `GET /privacy` serves them; consent records,
+  deletion and audit do not.
 - Multi-replica coordination or a durable database.
 - Backup/restore: the bundle is reproducible from the pinned code and committed
   UCI data; there is no patient data store to back up.

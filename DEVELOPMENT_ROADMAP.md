@@ -58,7 +58,7 @@ flowchart LR
 
 ### Dependencies
 - Clinical reviewer available for the core-panel decision.
-- Current suite (345 tests) green.
+- Current suite (355 tests) green.
 
 ### Risks
 | Risk | Mitigation |
@@ -77,7 +77,7 @@ flowchart LR
 ### Testing
 - Unit: policy thresholds, boundary rows, imputation counting.
 - API: all endpoints, validation, abstention, batch.
-- Regression: existing 345 tests.
+- Regression: existing 355 tests.
 - Manual: CLI with all-unknown answers; verify refusal.
 
 ### Documentation
@@ -97,14 +97,16 @@ A reviewer can run the API, submit an empty form, and receive an explicit refusa
 
 **Duration:** 3–5 weeks.
 **Objective:** a clean checkout can build the artifacts, verify them, and run the service in a reproducible container.
-**Implementation status (2026-12-09):** the reproducibility gate and the
-deployment baseline are done — `scripts/bootstrap_artifacts.py`,
-`scripts/verify_bundle.py`, the per-bundle manifest, tamper tests, clean-checkout
-CI, a CPU-only read-only image, `/health/live` + `/health/ready`, request IDs,
-JSON access logs without payloads, `/metrics`, batch limits, environment-driven
-CORS, and a container job on GitHub Actions. The next workstream is the
-privacy/no-persistence foundation; TLS termination and a target-host dry run
-remain before any pilot.
+**Implementation status (2026-12-09):** the reproducibility gate, the deployment
+baseline and the privacy/no-persistence foundation are done —
+`scripts/bootstrap_artifacts.py`, `scripts/verify_bundle.py`, the per-bundle
+manifest, tamper tests, clean-checkout CI, a CPU-only read-only image,
+`/health/live` + `/health/ready`, request IDs, JSON access logs without payloads,
+`/metrics`, batch limits, environment-driven CORS, a container job on GitHub
+Actions, `PRIVACY_NOTICE.md`, `docs/DATA_RETENTION.md`, `GET /privacy`, and tests
+that a prediction writes no file. The next workstream is the clinician workflow
+(review packet, exception queue, auth/roles, audit); TLS termination and a
+target-host dry run remain before any pilot.
 
 ### Features
 - Model bundle manifest and reproducibility gate (Feature 1.5).
@@ -120,7 +122,7 @@ remain before any pilot.
 5. Split liveness and readiness; readiness probes a tiny inference + SHAP call.
 6. Add JSON logs without payloads and `X-Request-ID`.
 7. Add `/metrics` counters: requests, errors, abstentions, latency, model version.
-8. Write the privacy notice and data-retention policy; default to no clinical payload persistence.
+8. Write the privacy notice and data-retention policy; default to no clinical payload persistence. **Done:** `PRIVACY_NOTICE.md`, `docs/DATA_RETENTION.md`, `GET /privacy`, and write-watcher tests; consent and deletion still open under TD-24.
 9. Make CORS environment-configurable; default to no cross-origin.
 10. Remove the hardcoded `C:\Temp` path from the federated runner (portability, even though it is research-only).
 

@@ -78,6 +78,7 @@ api/
     model.py              GET /model
     assessment.py         POST /predict, POST /predict/batch (bounded)
     metrics.py            GET /metrics (Prometheus text)
+    privacy.py            GET /privacy (notice facts)
 src/
   data/
     datasets.py           DatasetSpec registry (uci, ethiopian placeholder)
@@ -105,10 +106,11 @@ src/
   services/
     clinical_prediction.py framework-independent inference service
     metrics.py            dependency-free Prometheus registry
+    privacy.py            notice facts served at /privacy
 scripts/                  train_baseline, bootstrap_artifacts, verify_bundle, predict,
                           train_imaging, train_fusion, train_federated, prepare_data,
                           make_model_card
-tests/                    345 pytest tests
+tests/                    355 pytest tests
 saved_models/             local model bundle + metrics (gitignored, present)
 data/raw/uci_ckd.csv      committed public dataset (400 rows)
 data/raw/kidney_ct*/      local Kaggle images (gitignored)
@@ -162,6 +164,7 @@ sequenceDiagram
 | `/predict` | POST | `PatientAssessment` JSON | `PredictionResponse` | 24 nullable fields; `extra="forbid"`; range validation |
 | `/predict/batch` | POST | JSON array or CSV | `BatchPredictionResponse` | Byte and row limits enforced (413) |
 | `/metrics` | GET | — | Prometheus text | Requests, errors, abstentions, latency, model info |
+| `/privacy` | GET | — | notice version, date, summary, gaps | Served from the same module the tests read |
 
 **VERIFIED** by API contract tests (`tests/test_api_contract.py`) and live
 requests:
@@ -196,11 +199,22 @@ requests:
 (GitHub Actions Linux runner; Docker is not installed on the development
 machine).
 
-### 4.5 Backend gaps
+### 4.5 Privacy and retention
+
+- `PRIVACY_NOTICE.md` is a plain-language notice marked *draft for ethics and legal review*; `docs/DATA_RETENTION.md` lists every place data can exist.
+- `GET /privacy` serves the same facts (version, effective date, no-persistence claim, summary, explicit gaps) from `src/services/privacy.py`.
+- A prediction writes no file: `tests/test_privacy.py` watches `builtins.open`, `io.open` and `os.open` during single, batch and abstaining predictions, and a companion test proves the watcher catches a write.
+- The request model has no identifier field; an unexpected field such as `name` is a 422.
+- Access logs carry no payload, so the log sink is not a second copy of the clinical data.
+
+**VERIFIED** in `tests/test_privacy.py`; the container job also fetches
+`/privacy` and asserts `"no_persistence":true`.
+
+### 4.6 Backend gaps
 
 - No authentication, authorisation, audit trail or rate limiting (TD-02).
 - No TLS termination in the image; a reverse proxy must provide it.
-- No privacy notice, consent record, retention job or deletion path (TD-24).
+- No consent record, retention job, deletion path or audit trail (TD-24). The notice and the no-persistence guarantee exist; the workflow around them does not.
 - No persistence or audit store; restarting loses nothing because nothing is stored, but also leaves no record.
 - `/metrics` is unauthenticated like the rest of the prototype.
 
@@ -538,4 +552,4 @@ git ls-files
 git status --short
 ```
 
-**Last verified:** 2026-12-09, `345 passed, 3 warnings`.
+**Last verified:** 2026-12-09, `355 passed, 3 warnings`.
