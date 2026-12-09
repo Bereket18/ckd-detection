@@ -243,7 +243,7 @@ make setup-advanced
 # Container (optional; Docker required)
 SOURCE_COMMIT=$(git rev-parse HEAD) docker compose up --build
 
-# Test suite (343 tests)
+# Test suite (345 tests)
 make test
 ```
 
@@ -363,7 +363,7 @@ scripts/
   make_model_card.py         # regenerates MODEL_CARD.md from the metrics file (--check in CI)
   ...                        # one entry point per remaining training/data task
 notebooks/                   # executed EDA (missingness, class balance, distributions)
-tests/                       # pytest — 343 tests across every module
+tests/                       # pytest — 345 tests across every module
 MODEL_CARD.md                # generated: intended use, measured performance, limitations
 saved_models/                # trained models, metrics, manifest (regenerable, not committed)
 data/

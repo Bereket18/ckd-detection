@@ -21,6 +21,7 @@ import config
 from api.dependencies import require_prediction_service
 from api.main import app
 from api.routes import health as health_routes
+from api.schemas import PatientAssessment
 from src.services.metrics import METRICS
 
 CORE_ROW = {"age": 55, "bp": 80, "sc": 1.2, "hemo": 13.5, "sg": 1.02, "al": 1}
@@ -193,6 +194,15 @@ def test_readiness_fails_when_there_are_no_shap_drivers(monkeypatch):
 
     assert response.status_code == 503
     assert response.json()["checks"]["shap"] == "failed"
+
+
+def test_the_readiness_probe_is_a_complete_request():
+    """Every feature key, as the service requires -- unknown fields as null."""
+    row = health_routes.probe_row()
+
+    assert set(row) == set(PatientAssessment.model_fields)
+    assert all(row[field] is None for field in set(row) - set(CORE_ROW))
+    assert all(row[field] == value for field, value in CORE_ROW.items())
 
 
 def test_liveness_does_not_touch_the_model(client):

@@ -5,17 +5,19 @@ from fastapi.responses import JSONResponse
 
 import config
 from api.dependencies import get_prediction_service
-from api.schemas import HealthResponse
+from api.schemas import HealthResponse, PatientAssessment
 from src.services.clinical_prediction import ArtifactLoadError, SchemaCompatibilityError
 from src.services.metrics import METRICS
 
 
 router = APIRouter(tags=["system"])
 
-# A core-complete row, so the probe exercises the model and SHAP without
-# pretending to be a patient encounter. The missing non-core fields are
-# imputed, which also exercises the preprocessor.
-_READINESS_PROBE = {
+# A core-complete, otherwise-unknown row, so the probe exercises the model and
+# SHAP without pretending to be a patient encounter. The service requires every
+# feature key to be present (unknown is ``null``), so the row is built through
+# the request model rather than as a partial dict: a probe that is not a valid
+# request would fail readiness while the API was actually serving.
+_CORE_PROBE = {
     "age": 55,
     "bp": 80,
     "sc": 1.2,
@@ -23,6 +25,10 @@ _READINESS_PROBE = {
     "sg": 1.02,
     "al": 1,
 }
+
+
+def probe_row() -> dict:
+    return PatientAssessment(**_CORE_PROBE).model_dump()
 
 
 @router.get("/health", response_model=HealthResponse)
@@ -58,7 +64,7 @@ async def readiness():
     try:
         service = await asyncio.to_thread(get_prediction_service)
         result = await asyncio.wait_for(
-            asyncio.to_thread(service.predict_one, _READINESS_PROBE, True),
+            asyncio.to_thread(service.predict_one, probe_row(), True),
             timeout=config.READINESS_TIMEOUT_SECONDS,
         )
     except asyncio.TimeoutError:

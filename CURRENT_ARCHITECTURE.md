@@ -108,7 +108,7 @@ src/
 scripts/                  train_baseline, bootstrap_artifacts, verify_bundle, predict,
                           train_imaging, train_fusion, train_federated, prepare_data,
                           make_model_card
-tests/                    343 pytest tests
+tests/                    345 pytest tests
 saved_models/             local model bundle + metrics (gitignored, present)
 data/raw/uci_ckd.csv      committed public dataset (400 rows)
 data/raw/kidney_ct*/      local Kaggle images (gitignored)
@@ -538,4 +538,4 @@ git ls-files
 git status --short
 ```
 
-**Last verified:** 2026-12-09, `343 passed, 3 warnings`.
+**Last verified:** 2026-12-09, `345 passed, 3 warnings`.

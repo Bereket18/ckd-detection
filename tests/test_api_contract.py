@@ -298,6 +298,22 @@ def test_health_reports_a_ready_service(client):
     assert body["feature_count"] == len(FEATURES)
 
 
+def test_readiness_scores_a_row_with_the_real_service(client):
+    """The probe must be a valid request, not just a dict of core fields.
+
+    A partial probe failed readiness in the built image while /health reported
+    a loaded bundle, because the service requires every feature key. This test
+    runs the real service, so that mismatch cannot ship again.
+    """
+    response = client.get("/health/ready")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["checks"]["inference"] == "ok"
+    assert body["checks"]["shap"] == "ok"
+    assert body["model_version"]
+
+
 def test_model_metadata_does_not_leak_filesystem_paths(client):
     response = client.get("/model")
 
