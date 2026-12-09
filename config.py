@@ -4,6 +4,7 @@ Import from here rather than hardcoding paths/column names elsewhere,
 so Sprint 1's data work and Sprint 6's agent stay in sync automatically.
 """
 
+import os
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
@@ -126,6 +127,58 @@ FEATURE_COLUMNS = NUMERIC_COLUMNS + BINARY_COLUMNS
 # ---------------------------------------------------------------------------
 RANDOM_SEED = 42
 TEST_SIZE = 0.2
+
+
+# ---------------------------------------------------------------------------
+# Deployment settings
+# ---------------------------------------------------------------------------
+# These are read once at import. The container sets them explicitly; the
+# defaults are the safe local values, not tuned production values. Tests
+# monkeypatch the module attributes, so routes read them at call time.
+def _env_int(name: str, default: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be an integer, got {raw!r}") from exc
+    if value <= 0:
+        raise ValueError(f"{name} must be positive, got {value}")
+    return value
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a number, got {raw!r}") from exc
+    if value <= 0:
+        raise ValueError(f"{name} must be positive, got {value}")
+    return value
+
+
+# Batch scoring is the easiest way to exhaust memory: a CSV is read fully into
+# a frame and SHAP explanations are per-row. The proxy may impose tighter
+# limits; these are the application's backstop (TD-17).
+MAX_BATCH_BYTES = _env_int("CKD_MAX_BATCH_BYTES", 5_000_000)
+MAX_BATCH_ROWS = _env_int("CKD_MAX_BATCH_ROWS", 5_000)
+
+# Empty by default: the API is same-origin and there is no frontend. Cross-origin
+# access must be an explicit deployment decision, not a leftover dev default
+# (TD-14).
+CORS_ALLOW_ORIGINS = tuple(
+    origin.strip()
+    for origin in os.environ.get("CKD_CORS_ALLOW_ORIGINS", "").split(",")
+    if origin.strip()
+)
+
+# Readiness runs a real inference and SHAP call. A hung probe must fail the
+# check rather than hold the orchestrator's connection open.
+READINESS_TIMEOUT_SECONDS = _env_float("CKD_READINESS_TIMEOUT_SECONDS", 5.0)
 
 # The PRD's MVP success bar for recall, and the gate train_baseline.py applies
 # before it will overwrite the saved model. Recall specifically (not accuracy):

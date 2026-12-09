@@ -58,3 +58,68 @@ jobs:
         run: |
           python scripts/bootstrap_artifacts.py
           python scripts/verify_bundle.py
+
+  # TD-06 was "a clean checkout cannot serve"; the job above proves the bundle.
+  # This job proves the *image*: build, start read-only, wait for a real
+  # readiness probe, score a row, scrape metrics, and check that no patient
+  # value reached the logs. Docker is unavailable on the development machine,
+  # so this Linux runner is where the container is actually tested.
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the image
+        run: |
+          docker build \
+            --build-arg SOURCE_COMMIT=${{ github.sha }} \
+            --build-arg SOURCE_BRANCH=${{ github.ref_name }} \
+            -t ethiockd-api:ci .
+
+      - name: Start and wait for readiness
+        run: |
+          docker run -d --name api -p 127.0.0.1:8000:8000 ethiockd-api:ci
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8000/health/ready >/dev/null 2>&1; then
+              echo "ready after ${i} checks"
+              break
+            fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8000/health/ready
+
+      - name: Score a real request
+        run: |
+          curl -fsS -X POST http://127.0.0.1:8000/predict \
+            -H 'content-type: application/json' \
+            -d '{"age":55,"bp":80,"sc":1.2,"hemo":13.5,"sg":1.02,"al":1}' \
+            -o response.json
+          python - <<'PY'
+          import json
+
+          with open("response.json", encoding="utf-8") as handle:
+              result = json.load(handle)
+          assert result["status"] in {"ok", "low_evidence"}, result["status"]
+          assert result["prediction"] is not None
+          assert result["shap_drivers"], "the served model produced no explanation"
+          print("served:", result["prediction"], result["status"])
+          PY
+
+      - name: Check metrics and log redaction
+        run: |
+          curl -fsS http://127.0.0.1:8000/metrics | grep -q 'ethiockd_http_requests_total'
+          curl -fsS http://127.0.0.1:8000/metrics | grep -q 'route="/predict"'
+          docker logs api > container.log 2>&1
+          grep -q '"route":"/predict"' container.log
+          if grep -q '13.5' container.log; then
+            echo "a patient value reached the container log"
+            exit 1
+          fi
+
+      - name: Container logs
+        if: always()
+        run: docker logs api
+
+      - name: Stop the container
+        if: always()
+        run: docker rm -f api

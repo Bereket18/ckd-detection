@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import platform
 import subprocess
 from dataclasses import dataclass, field
@@ -115,7 +116,13 @@ def _run_git(root: Path, *args: str) -> subprocess.CompletedProcess | None:
 
 
 def git_state(root: Path | None = None) -> dict:
-    """Commit, branch and dirty flag, or nulls when git is unavailable."""
+    """Commit, branch and dirty flag, or nulls when git is unavailable.
+
+    A container image is built from a tarball with no ``.git`` directory. CI
+    passes the source revision as ``SOURCE_COMMIT`` (and optionally
+    ``SOURCE_BRANCH``) so the image's manifest can still name the code it came
+    from; without that, the bundle is identifiable only by its hashes.
+    """
     root = Path(root or config.ROOT_DIR)
     state = {"commit": None, "branch": None, "dirty": None}
     commit = _run_git(root, "rev-parse", "HEAD")
@@ -127,6 +134,11 @@ def git_state(root: Path | None = None) -> dict:
     status = _run_git(root, "status", "--porcelain")
     if status is not None and status.returncode == 0:
         state["dirty"] = bool(status.stdout.strip())
+
+    if state["commit"] is None:
+        state["commit"] = os.environ.get("SOURCE_COMMIT") or None
+    if state["branch"] is None:
+        state["branch"] = os.environ.get("SOURCE_BRANCH") or None
     return state
 
 

@@ -1,0 +1,18 @@
+# Keep the build context to source and the committed UCI data. The bundle is
+# rebuilt inside the image; local models, virtualenvs, imaging data and editor
+# state are not inputs to it.
+.git
+.gitignore
+venv
+.venv
+__pycache__
+*.py[cod]
+.pytest_cache
+.ipynb_checkpoints
+mlruns
+saved_models
+data/raw/kidney_ct
+data/raw/kidney_ct_flat
+data/processed
+github.md
+*.ipynb

@@ -14,7 +14,7 @@ else
     PYTEST = ./venv/bin/pytest
 endif
 
-.PHONY: setup setup-advanced test run-agent train bootstrap verify
+.PHONY: setup setup-advanced test run-agent train bootstrap verify docker-build docker-up
 
 setup:
 	$(SYS_PYTHON) -m venv venv
@@ -36,6 +36,14 @@ bootstrap:
 
 verify:
 	$(PYTHON) scripts/verify_bundle.py
+
+# Container path. Docker is not required for local development; CI builds the
+# image on Linux and runs it read-only against /health/ready.
+docker-build:
+	docker build --build-arg SOURCE_COMMIT=$$(git rev-parse HEAD) -t ethiockd-api:local .
+
+docker-up:
+	docker compose up --build
 
 run-agent:
 	$(PYTHON) -m src.agent.chatbot

@@ -1,0 +1,8 @@
+# Dependencies for the HTTP inference service.
+#
+# requirements-advanced.txt contains torch and the Flower/Ray simulation stack,
+# which the API does not import. Installing it in the image would add hundreds
+# of megabytes for code that never runs. SHAP is kept here because the live
+# prediction path imports it and /health/ready exercises it.
+-r requirements.txt
+shap==0.51.0

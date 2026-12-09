@@ -1,0 +1,45 @@
+# Local deployment of the clinical API.
+#
+# This is a single-process prototype, not a production stack: no TLS, no auth,
+# no external database. It binds to loopback, runs read-only after build, drops
+# capabilities, and fails its health check when it cannot score a row.
+#
+#   docker compose up --build
+#   curl localhost:8000/health/ready
+#
+# For a real deployment, terminate TLS in front of this and resolve TD-02
+# (authentication) first.
+
+services:
+  api:
+    build:
+      context: .
+      args:
+        SOURCE_COMMIT: ${SOURCE_COMMIT:-unknown}
+        SOURCE_BRANCH: ${SOURCE_BRANCH:-unknown}
+    image: ethiockd-api:local
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      CKD_CORS_ALLOW_ORIGINS: ${CKD_CORS_ALLOW_ORIGINS:-}
+      CKD_MAX_BATCH_BYTES: ${CKD_MAX_BATCH_BYTES:-5000000}
+      CKD_MAX_BATCH_ROWS: ${CKD_MAX_BATCH_ROWS:-5000}
+      CKD_READINESS_TIMEOUT_SECONDS: ${CKD_READINESS_TIMEOUT_SECONDS:-5}
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=5)"
+      interval: 30s
+      timeout: 10s
+      start_period: 40s
+      retries: 3

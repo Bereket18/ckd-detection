@@ -241,3 +241,15 @@ def test_an_unsupported_manifest_version_is_rejected(bundle):
 def test_manifest_path_is_per_suffix():
     assert config.manifest_path("").name == "manifest.json"
     assert config.manifest_path("combined").name == "manifest_combined.json"
+
+
+def test_git_state_falls_back_to_build_environment(monkeypatch):
+    monkeypatch.setattr(am, "_run_git", lambda root, *args: None)
+    monkeypatch.setenv("SOURCE_COMMIT", "deadbeef")
+    monkeypatch.setenv("SOURCE_BRANCH", "main")
+
+    state = am.git_state()
+
+    assert state["commit"] == "deadbeef"
+    assert state["branch"] == "main"
+    assert state["dirty"] is None
