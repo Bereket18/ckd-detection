@@ -187,11 +187,13 @@
 - **Status (2026-12-09): RESOLVED.** `/health/live` is process liveness with no dependency call. `/health/ready` loads the service, scores a core-complete probe row with SHAP, enforces a timeout, and returns 503 when inference or explanation fails; it also reports the model version and score kind. `/health` stays as the verbose human status. Compose health-checks `/health/ready`. Tests cover success, inference failure, missing SHAP drivers, and the liveness no-op.
 - **Effort:** S.
 
-### TD-24 — No privacy/consent/retention implementation
-- **Evidence (VERIFIED):** no privacy notice, consent record, retention job, deletion endpoint, or audit log.
+### TD-24 - No privacy/consent/retention implementation
+- **Evidence (VERIFIED, historical):** no privacy notice, consent record, retention job, deletion endpoint, or audit log.
+- **Partial (2026-12-09):** the notice and no-persistence baseline exist — `PRIVACY_NOTICE.md` (draft for ethics/legal review), `docs/DATA_RETENTION.md`, `GET /privacy`, and tests that single, batch and abstaining predictions write no file and that the request model has no identifier field.
+- **Still open:** consent capture, a consent record, a deletion/erasure workflow, retention jobs for operator-collected logs, and an audit log. Required before a pilot stores follow-up data.
 - **Impact:** Any real patient use is ethically and legally incomplete.
-- **Fix:** See feature 1.7; default to no persistence, add minimal consent/audit if follow-up is enabled.
-- **Effort:** M–L.
+- **Fix:** Pilot governance: consent record and withdrawal, named retention periods with a deletion job, access control plus per-user audit (joins TD-02), and a DPIA.
+- **Effort:** M-L.
 - **Blocking:** real patient use.
 
 ### TD-25 - No license/security CI checks
@@ -267,4 +269,4 @@ Some debt is better deleted than fixed:
 
 ## 8. Evidence and maintenance
 
-This register is based on the audit dated 2026-11-28 and updated 2026-12-09. Re-verify any item before relying on it. The current test baseline is **345 passed, 3 warnings**. The API contract suite exists (`tests/test_api_contract.py`) and covers the abstention and calibration-marking paths; `tests/test_calibration.py` covers calibrator selection, monotonicity and reliability metrics. Update this file when an item is fixed, and link the commit or PR that fixed it.
+This register is based on the audit dated 2026-11-28 and updated 2026-12-09. Re-verify any item before relying on it. The current test baseline is **355 passed, 3 warnings**. The API contract suite exists (`tests/test_api_contract.py`) and covers the abstention and calibration-marking paths; `tests/test_calibration.py` covers calibrator selection, monotonicity and reliability metrics. Update this file when an item is fixed, and link the commit or PR that fixed it.
