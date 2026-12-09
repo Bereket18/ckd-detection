@@ -138,6 +138,7 @@ Use the template in `.github/pull_request_template.md`. Fill in every section. T
 - Documentation updated if any user-visible behaviour changed
 - No hardcoded metric numbers (all figures must come from `saved_models/tabular_metrics.json` or be measured at PR time with a method stated)
 - A changed training or artifact path leaves `scripts/verify_bundle.py` passing on a clean checkout; never edit a manifest by hand to silence a mismatch
+- A change to health, logging, metrics or batch limits keeps `tests/test_api_observability.py` green; access logs must never contain request payloads
 
 ### Draft PRs
 
@@ -185,7 +186,7 @@ Use the "Run workflow" button (workflow_dispatch) in the GitHub Actions UI. Neve
 
 - E2E tests (Playwright) — appropriate once a replacement frontend is deployed
 - Auth, rate-limit, and request-size tests — those features do not exist yet (TD-02)
-- Coverage reporting — the 329-test suite gives adequate signal without a coverage gate
+- Coverage reporting — the 343-test suite gives adequate signal without a coverage gate
 - Dependabot — manual quarterly dependency review preferred at this project scale
 
 ---

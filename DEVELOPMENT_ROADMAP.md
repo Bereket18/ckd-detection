@@ -58,7 +58,7 @@ flowchart LR
 
 ### Dependencies
 - Clinical reviewer available for the core-panel decision.
-- Current suite (329 tests) green.
+- Current suite (343 tests) green.
 
 ### Risks
 | Risk | Mitigation |
@@ -77,7 +77,7 @@ flowchart LR
 ### Testing
 - Unit: policy thresholds, boundary rows, imputation counting.
 - API: all endpoints, validation, abstention, batch.
-- Regression: existing 329 tests.
+- Regression: existing 343 tests.
 - Manual: CLI with all-unknown answers; verify refusal.
 
 ### Documentation
@@ -97,10 +97,14 @@ A reviewer can run the API, submit an empty form, and receive an explicit refusa
 
 **Duration:** 3–5 weeks.
 **Objective:** a clean checkout can build the artifacts, verify them, and run the service in a reproducible container.
-**Implementation status (2026-12-08):** the local reproducibility gate is done —
-`scripts/bootstrap_artifacts.py`, `scripts/verify_bundle.py`, the per-bundle
-manifest, tamper tests, and clean-checkout CI on GitHub and GitLab. The
-container, readiness probe, logs/metrics, and privacy foundation are still open.
+**Implementation status (2026-12-09):** the reproducibility gate and the
+deployment baseline are done — `scripts/bootstrap_artifacts.py`,
+`scripts/verify_bundle.py`, the per-bundle manifest, tamper tests, clean-checkout
+CI, a CPU-only read-only image, `/health/live` + `/health/ready`, request IDs,
+JSON access logs without payloads, `/metrics`, batch limits, environment-driven
+CORS, and a container job on GitHub Actions. The next workstream is the
+privacy/no-persistence foundation; TLS termination and a target-host dry run
+remain before any pilot.
 
 ### Features
 - Model bundle manifest and reproducibility gate (Feature 1.5).
