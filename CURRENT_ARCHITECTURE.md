@@ -81,6 +81,7 @@ api/
     metrics.py            GET /metrics (Prometheus text)
     privacy.py            GET /privacy (notice facts)
     auth.py               GET /auth/whoami (role probe)
+    review.py             POST /review/packet (clinician-gated HTML)
 src/
   data/
     datasets.py           DatasetSpec registry (uci, ethiopian placeholder)
@@ -111,10 +112,11 @@ src/
     privacy.py            notice facts served at /privacy
     auth.py               token parsing, roles, constant-time comparison
     audit.py              one JSON audit line per privileged decision
+    review_packet.py      escaped HTML packet renderer (no template engine)
 scripts/                  train_baseline, bootstrap_artifacts, verify_bundle, predict,
                           train_imaging, train_fusion, train_federated, prepare_data,
                           make_model_card
-tests/                    386 pytest tests
+tests/                    399 pytest tests
 saved_models/             local model bundle + metrics (gitignored, present)
 data/raw/uci_ckd.csv      committed public dataset (400 rows)
 data/raw/kidney_ct*/      local Kaggle images (gitignored)
@@ -170,6 +172,7 @@ sequenceDiagram
 | `/metrics` | GET | — | Prometheus text | Requests, errors, abstentions, latency, model info |
 | `/privacy` | GET | — | notice version, date, summary, gaps | Served from the same module the tests read |
 | `/auth/whoami` | GET | Bearer token | role and token label | 503 when `CKD_API_TOKENS` is unset |
+| `/review/packet` | POST | `PatientAssessment` + Bearer | HTML page | Requires clinician/admin; `no-store`, `noindex` |
 
 **VERIFIED** by API contract tests (`tests/test_api_contract.py`) and live
 requests:
@@ -225,12 +228,24 @@ machine).
 
 **VERIFIED** in `tests/test_auth.py` and by `/auth/whoami` in the container job.
 
-### 4.7 Backend gaps
+### 4.7 Clinician review packet
+
+- `POST /review/packet` requires `clinician` or above; the auth dependency runs before body validation, so an unauthenticated caller gets 401, not a 422 echoing the body.
+- The renderer is a pure function of the prediction result and the request row; `html.escape` applies to every dynamic value, including model-generated explanations and feature labels.
+- Abstentions render as abstentions: no band, no score, no follow-up category, and the policy's reason is shown. A scored row shows the band, the score labelled "not a diagnosis; thresholds provisional", per-field provenance (provided/imputed), SHAP factors, a neutral follow-up category and limitations.
+- Responses carry `Cache-Control: no-store`, `Pragma: no-cache`, `X-Robots-Tag: noindex` and a request-ID filename; there are no scripts, links or external assets.
+- Follow-up categories are engineering wording derived from provisional bands; clinical sign-off is outstanding (ADR 0008).
+
+**VERIFIED** in `tests/test_review_packet.py`.
+
+### 4.8 Backend gaps
 
 - No OIDC, session, token expiry or rotation; a token is a shared secret rather than a person, so two users of one token are indistinguishable (TD-02). Prediction routes remain unauthenticated until the deployment chooses clinician-only or kiosk-facing.
 - No rate limiting.
 - No TLS termination in the image; a reverse proxy must provide it.
 - No consent record, retention job, deletion path or broader audit trail (TD-24). The notice, the no-persistence guarantee and auth-decision audit exist; clinical workflow audit does not.
+- Band and follow-up wording in the review packet have no clinical sign-off; the packet prints its own provisional status.
+- No batch exception-queue UI yet; `POST /predict/batch` returns JSON only.
 - No persistence or audit store; restarting loses nothing because nothing is stored, but the auth audit is only as durable as the operator's log sink.
 - `/metrics` is unauthenticated like the rest of the prototype.
 
@@ -568,4 +583,4 @@ git ls-files
 git status --short
 ```
 
-**Last verified:** 2026-12-09, `386 passed, 3 warnings`.
+**Last verified:** 2026-12-09, `399 passed, 3 warnings`.

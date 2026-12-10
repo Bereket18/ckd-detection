@@ -107,6 +107,21 @@ jobs:
           print("served:", result["prediction"], result["status"])
           PY
 
+      - name: Render a review packet in the image
+        run: |
+          curl -fsS -X POST http://127.0.0.1:8000/review/packet \
+            -H 'content-type: application/json' \
+            -H "Authorization: Bearer ci-token-0123456789abcdef0123456789abcdef" \
+            -d '{"age":55,"bp":80,"sc":1.2,"hemo":13.5,"sg":1.02,"al":1}' \
+            -D packet.headers -o packet.html
+          grep -q 'Clinician review packet' packet.html
+          grep -qi 'cache-control: no-store' packet.headers
+          test "$(curl -s -o /dev/null -w '%{http_code}' \
+            -H 'content-type: application/json' \
+            -d '{"age":55,"bp":80,"sc":1.2,"hemo":13.5,"sg":1.02,"al":1}' \
+            http://127.0.0.1:8000/review/packet)" = "401"
+          echo "packet rendered without a token gets 401"
+
       - name: Check metrics, privacy and auth in the image
         run: |
           curl -fsS http://127.0.0.1:8000/metrics | grep -q 'ethiockd_http_requests_total'
