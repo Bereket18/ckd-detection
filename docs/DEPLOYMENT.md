@@ -77,6 +77,9 @@ curl -fsS -H "Authorization: Bearer <token>" http://127.0.0.1:8000/auth/whoami
 - The value is a credential passed through the environment. Docker exposes it to
   `docker inspect`; use a secret mechanism where one exists, and rotate by
   restarting with a new value.
+- `POST /review/packet` requires `clinician` or above and returns a patient
+  summary page. It is marked `no-store`; a deployment's log collector and any
+  proxy cache must not store it either.
 
 There is no OIDC, session, token expiry or per-user identity yet, and the
 prediction routes are still unauthenticated. See

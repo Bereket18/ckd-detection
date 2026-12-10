@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 import config
 from api.observability import ObservabilityMiddleware, configure_logging
-from api.routes import assessment, auth, health, metrics, model, privacy
+from api.routes import assessment, auth, health, metrics, model, privacy, review
 from src.services import audit
 
 
@@ -37,3 +37,4 @@ app.include_router(assessment.router)
 app.include_router(metrics.router)
 app.include_router(privacy.router)
 app.include_router(auth.router)
+app.include_router(review.router)

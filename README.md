@@ -146,9 +146,9 @@ Adds `status`, `prediction`, `p_ckd`, `risk_band`, and `n_imputed` to every row.
 
 ### FastAPI inference backend
 
-Nine endpoints, covered by `tests/test_api_contract.py`,
-`tests/test_api_observability.py`, `tests/test_privacy.py` and
-`tests/test_auth.py`:
+Ten endpoints, covered by `tests/test_api_contract.py`,
+`tests/test_api_observability.py`, `tests/test_privacy.py`,
+`tests/test_auth.py` and `tests/test_review_packet.py`:
 
 | Endpoint | Description |
 |---|---|
@@ -161,6 +161,7 @@ Nine endpoints, covered by `tests/test_api_contract.py`,
 | `GET /metrics` | Prometheus request, error, abstention, latency and model series |
 | `GET /privacy` | Notice version, effective date, no-persistence claim and stated gaps |
 | `GET /auth/whoami` | Authenticated role and token label (503 when auth is not configured) |
+| `POST /review/packet` | Clinician-gated one-page review packet as HTML (`no-store`, abstentions stay abstentions) |
 
 Every prediction response carries `status` (`ok`, `low_evidence`, `insufficient_data`) and an `evidence` summary. When the policy abstains, `prediction`, `ckd_score` and `risk_band` are `null`: the API never returns a band from an empty or core-incomplete row. See [docs/adr/0001-evidence-policy.md](docs/adr/0001-evidence-policy.md).
 
@@ -194,6 +195,21 @@ expiry or rotation, and two users of one token are indistinguishable. Prediction
 routes remain unauthenticated until a deployment decides whether they are
 clinician-only or kiosk-facing. See
 [docs/adr/0007-auth-roles-audit.md](docs/adr/0007-auth-roles-audit.md) and TD-02.
+
+### Clinician review packet
+
+`POST /review/packet` (requires `clinician` or above) returns a single-page,
+print-ready HTML packet from one assessment: result band, the model score marked
+as unvalidated, an evidence table showing which fields were provided versus
+imputed, the main SHAP factors, a neutral follow-up category, limitations, and a
+reviewer line for the printed paper record.
+
+An abstention stays an abstention: the packet shows the reason and no band,
+score or category. Responses are `Cache-Control: no-store`, `noindex`, contain
+no scripts or external assets, and every dynamic value is escaped. The packet is
+generated in memory and not stored. Band and follow-up wording are provisional
+pending clinical sign-off; the packet says so. See
+[docs/adr/0008-clinician-review-packet.md](docs/adr/0008-clinician-review-packet.md).
 
 ### Frontend status
 
@@ -277,7 +293,7 @@ make setup-advanced
 # Container (optional; Docker required)
 SOURCE_COMMIT=$(git rev-parse HEAD) docker compose up --build
 
-# Test suite (386 tests)
+# Test suite (399 tests)
 make test
 ```
 
@@ -398,7 +414,7 @@ scripts/
   make_model_card.py         # regenerates MODEL_CARD.md from the metrics file (--check in CI)
   ...                        # one entry point per remaining training/data task
 notebooks/                   # executed EDA (missingness, class balance, distributions)
-tests/                       # pytest — 386 tests across every module
+tests/                       # pytest — 399 tests across every module
 MODEL_CARD.md                # generated: intended use, measured performance, limitations
 saved_models/                # trained models, metrics, manifest (regenerable, not committed)
 data/
@@ -457,6 +473,7 @@ Every number in this repository is from an actual executed run. Results are labe
 | [docs/adr/0005-deployment-baseline.md](docs/adr/0005-deployment-baseline.md) | ADR: container, readiness, request IDs/logs, metrics, limits |
 | [docs/adr/0006-privacy-no-persistence.md](docs/adr/0006-privacy-no-persistence.md) | ADR: no-persistence baseline, served notice, write-watcher tests |
 | [docs/adr/0007-auth-roles-audit.md](docs/adr/0007-auth-roles-audit.md) | ADR: bearer-token roles, 503 when unconfigured, payload-free audit |
+| [docs/adr/0008-clinician-review-packet.md](docs/adr/0008-clinician-review-packet.md) | ADR: HTML review packet, honest abstention, no-store, provisional wording |
 | [PRIVACY_NOTICE.md](PRIVACY_NOTICE.md) | Plain-language notice (draft for ethics and legal review) |
 | [docs/DATA_RETENTION.md](docs/DATA_RETENTION.md) | Every place data can exist, and who owns it |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Build/run/rollback runbook and configuration |
